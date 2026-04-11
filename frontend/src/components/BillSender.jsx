@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 
+const API_BASE = '/api';
+
 export default function BillSender() {
   const [settings, setSettings] = useState(null);
   const [files, setFiles] = useState([]);
@@ -17,12 +19,12 @@ export default function BillSender() {
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/settings')
+    fetch(`${API_BASE}/settings`)
       .then(res => res.json())
       .then(data => {
         setSettings(data);
-        if(data.senders && data.senders.length > 0) setSenderId(data.senders[0].id);
-        if(data.bill_types && data.bill_types.length > 0) setBillTypeId(data.bill_types[0].id);
+        if(data.senders?.length > 0) setSenderId(data.senders[0].id);
+        if(data.bill_types?.length > 0) setBillTypeId(data.bill_types[0].id);
       })
       .catch(err => console.error("Failed to load settings:", err));
   }, []);
@@ -31,31 +33,26 @@ export default function BillSender() {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
     if (pdfs.length > 0) {
       setFiles(prev => [...prev, ...pdfs]);
+      setStatus('');
     }
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     e.currentTarget.classList.remove('active');
-    if (e.dataTransfer.files) {
-      addFiles(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files) addFiles(e.dataTransfer.files);
   };
 
   const handleFileChange = (e) => {
-    if (e.target.files) {
-      addFiles(e.target.files);
-    }
+    if (e.target.files) addFiles(e.target.files);
   };
   
-  const removeFile = (indexToRemove) => {
-    setFiles(prev => prev.filter((_, idx) => idx !== indexToRemove));
-  };
+  const removeFile = (idx) => setFiles(prev => prev.filter((_, i) => i !== idx));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (files.length === 0) {
-      setStatus('Please select at least one PDF file.');
+      setStatus('Error: Please select at least one PDF file.');
       return;
     }
 
@@ -63,9 +60,7 @@ export default function BillSender() {
     setStatus('Sending Email...');
 
     const formData = new FormData();
-    files.forEach(f => {
-      formData.append('files', f);
-    });
+    files.forEach(f => formData.append('files', f));
     formData.append('sender_id', senderId);
     formData.append('receiver_email', receiverEmail);
     formData.append('receiver_name', receiverName);
@@ -74,25 +69,13 @@ export default function BillSender() {
     formData.append('phone', phone);
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/send-bill', {
-        method: 'POST',
-        body: formData,
-      });
-      
+      const res = await fetch(`${API_BASE}/send-bill`, { method: 'POST', body: formData });
       const data = await res.json();
       
-      if (!res.ok) {
-        throw new Error(data.detail || "Failed to send bill.");
-      }
+      if (!res.ok) throw new Error(data.detail || "Failed to send bill.");
 
       setStatus('Success! Email sent.');
-
-      // Reset specific fields
-      setReceiverEmail('');
-      setReceiverName('');
-      setPhone('');
-      setFiles([]);
-
+      setFiles([]); // We clear files, but keep text data as requested
     } catch (err) {
       console.error(err);
       setStatus(`Error: ${err.message}`);
@@ -104,12 +87,12 @@ export default function BillSender() {
   const handleWhatsApp = (e) => {
     e.preventDefault();
     if (!phone || !receiverName) {
-      setStatus('Please enter Receiver Name and Phone for WhatsApp.');
+      setStatus('Error: Please enter Receiver Name and Phone for WhatsApp.');
       return;
     }
-    const safePhone = phone.replace(/\s+/g, '').replace(/-/g, '').replace('+', '');
-    const company = settings.company_name || "RAJANI & CO.";
-    const msg = `Dear ${receiverName}, your invoice from ${company} has been sent to your email. Please check and process the payment at your earliest convenience.`;
+    const safePhone = phone.replace(/[^0-9]/g, '');
+    const company = settings?.company_name || "RAJANI & CO.";
+    const msg = `Dear ${receiverName}, your invoice from ${company} has been sent to your email.`;
     const url = `https://wa.me/${safePhone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
   };
@@ -129,38 +112,23 @@ export default function BillSender() {
         onDragLeave={(e) => { e.preventDefault(); e.currentTarget.classList.remove('active'); }}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current.click()}
-        style={{ padding: '2rem' }}
       >
-        <div className="drop-icon" style={{ fontSize: '2.5rem' }}>📤</div>
+        <div className="drop-icon">📤</div>
         {files.length > 0 ? (
-          <div style={{ marginTop: '1rem' }} onClick={(e) => e.stopPropagation()}>
-            <p style={{ marginBottom: '1rem', color: 'var(--text-muted)' }}>{files.length} file(s) queued for attachment:</p>
+          <div className="file-list" onClick={(e) => e.stopPropagation()}>
+            <p className="mb-2 text-muted">{files.length} file(s) queued:</p>
             {files.map((f, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 1rem', background: 'rgba(255,255,255,0.05)', borderRadius: '8px', marginBottom: '0.5rem' }}>
-                <span style={{ color: 'var(--primary)', fontWeight: 'bold' }}>📄 {f.name}</span>
-                <button 
-                  type="button"
-                  onClick={() => removeFile(i)}
-                  style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '1.2rem', padding: '0.2rem' }}
-                  title="Remove File"
-                >
-                  ❌
-                </button>
+              <div key={i} className="file-item">
+                <span className="file-info">📄 {f.name}</span>
+                <button type="button" className="icon-btn" onClick={() => removeFile(i)}>❌</button>
               </div>
             ))}
           </div>
         ) : (
-          <p style={{ color: 'var(--text-muted)' }}>Drag & Drop PDF Invoices here, or click to browse</p>
+          <p className="text-muted">Drag & Drop PDF Invoices here, or click to browse</p>
         )}
       </div>
-      <input 
-        type="file" 
-        accept="application/pdf"
-        multiple
-        ref={fileInputRef} 
-        style={{ display: 'none' }} 
-        onChange={handleFileChange}
-      />
+      <input type="file" accept="application/pdf" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} />
 
       {status && (
         <div className={status.includes('Error') ? "alert-error" : "alert-success"}>
@@ -170,78 +138,48 @@ export default function BillSender() {
 
       <form onSubmit={handleSubmit}>
         <div className="grid-2">
-          {/* Column 1 */}
           <div>
             <div className="form-group">
               <label>Sender Account</label>
               <select value={senderId} onChange={e => setSenderId(e.target.value)} required>
-                {settings.senders.map(s => (
-                  <option key={s.id} value={s.id}>{s.email}</option>
-                ))}
+                {settings.senders.map(s => <option key={s.id} value={s.id}>{s.email}</option>)}
               </select>
             </div>
 
             <div className="form-group">
               <label>Receiver Name</label>
-              <input 
-                type="text" 
-                value={receiverName} 
-                onChange={e => setReceiverName(e.target.value)} 
-                required 
-                placeholder="Ex. John Doe"
-              />
+              <input type="text" value={receiverName} onChange={e => setReceiverName(e.target.value)} required placeholder="Ex. John Doe" />
             </div>
 
             <div className="form-group">
               <label>Receiver Email</label>
-              <input 
-                type="email" 
-                value={receiverEmail} 
-                onChange={e => setReceiverEmail(e.target.value)} 
-                required 
-                placeholder="Ex. john@example.com"
-              />
+              <input type="email" value={receiverEmail} onChange={e => setReceiverEmail(e.target.value)} required placeholder="Ex. john@example.com" />
             </div>
 
             <div className="form-group">
-              <label>CC Email (comma separated)</label>
-              <input 
-                type="text" 
-                value={ccEmail} 
-                onChange={e => setCcEmail(e.target.value)} 
-                placeholder="Ex. manager@example.com"
-              />
+              <label>CC Email (optional)</label>
+              <input type="text" value={ccEmail} onChange={e => setCcEmail(e.target.value)} placeholder="Ex. manager@example.com" />
             </div>
           </div>
 
-          {/* Column 2 */}
           <div>
             <div className="form-group">
               <label>Bill Type (Template)</label>
               <select value={billTypeId} onChange={e => setBillTypeId(e.target.value)} required>
-                {settings.bill_types.map(b => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
+                {settings.bill_types.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
             </div>
 
             <div className="form-group">
               <label>Receiver Phone Number (for WhatsApp)</label>
-              <input 
-                type="text" 
-                value={phone} 
-                onChange={e => setPhone(e.target.value)} 
-                placeholder="Ex. +91 9876543210 (Optional)"
-              />
+              <input type="text" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ex. +91 9876543210" />
             </div>
           </div>
         </div>
 
         <div className="mt-2" style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-          <button type="button" className="primary-btn" onClick={handleWhatsApp} style={{ width: 'auto', background: 'linear-gradient(135deg, #10b981, #059669)' }}>
-            💬 Send WhatsApp
-          </button>
-          <button type="submit" className="primary-btn" disabled={loading} style={{ width: 'auto' }}>
+          <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 Send WhatsApp</button>
+          <button type="submit" className="primary-btn pulse" disabled={loading}>
             {loading ? '🚀 Processing...' : '✉️ Send Mail'}
           </button>
         </div>

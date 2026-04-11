@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react';
 
+const API_BASE = '/api';
+
 export default function Settings() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState(null);
-  const [savePath, setSavePath] = useState("");
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/settings')
+    fetch(`${API_BASE}/settings`)
       .then(res => res.json())
       .then(data => {
         setSettings(data);
-        setSavePath(data.save_path || "");
         setLoading(false);
       })
       .catch(err => {
@@ -23,70 +23,41 @@ export default function Settings() {
   const handleSave = async () => {
     try {
       setSaveStatus('Saving...');
-      const res = await fetch('http://127.0.0.1:8000/api/settings', {
+      const res = await fetch(`${API_BASE}/settings`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings)
       });
       const data = await res.json();
       if(data.status === 'success') {
-        setSaveStatus('Saved successfully!');
+        setSaveStatus('Success! Settings saved.');
         setTimeout(() => setSaveStatus(null), 3000);
       }
     } catch(err) {
-      setSaveStatus('Failed to save.');
+      setSaveStatus('Error: Failed to save.');
     }
   };
 
-  const handleSenderChange = (index, field, value) => {
+  const updateNestedSetting = (category, index, field, value) => {
     const newSettings = {...settings};
-    newSettings.senders[index][field] = value;
+    newSettings[category][index][field] = value;
     setSettings(newSettings);
   };
 
-  const handleBillTypeChange = (index, field, value) => {
+  const addNode = (category, template) => {
     const newSettings = {...settings};
-    newSettings.bill_types[index][field] = value;
+    newSettings[category].push({ ...template, id: category.slice(0, -1) + Date.now() });
     setSettings(newSettings);
   };
 
-  const addSender = () => {
+  const removeNode = (category, index) => {
     const newSettings = {...settings};
-    newSettings.senders.push({
-      id: "sender" + Date.now(), 
-      email: "", 
-      app_password: ""
-    });
-    setSettings(newSettings);
-  };
-
-  const removeSender = (index) => {
-    const newSettings = {...settings};
-    newSettings.senders.splice(index, 1);
-    setSettings(newSettings);
-  };
-
-  const addBillType = () => {
-    const newSettings = {...settings};
-    newSettings.bill_types.push({
-      id: "template" + Date.now(),
-      name: "New Template",
-      subject: "",
-      body: ""
-    });
-    setSettings(newSettings);
-  };
-
-  const removeBillType = (index) => {
-    const newSettings = {...settings};
-    newSettings.bill_types.splice(index, 1);
+    newSettings[category].splice(index, 1);
     setSettings(newSettings);
   };
 
   if (loading) return <div className="animate-fade-in text-muted">Loading settings...</div>;
-  if (!settings) return <div className="animate-fade-in text-muted">Failed to load API.</div>;
+  if (!settings) return <div className="animate-fade-in text-muted">API Error. Check console.</div>;
 
   return (
     <div className="animate-fade-in">
@@ -96,7 +67,7 @@ export default function Settings() {
       </div>
 
       {saveStatus && (
-        <div className={saveStatus.includes('success') ? "alert-success" : "alert-error"}>
+        <div className={saveStatus.includes('Error') ? "alert-error" : "alert-success"}>
           {saveStatus}
         </div>
       )}
@@ -111,15 +82,15 @@ export default function Settings() {
           onChange={(e) => setSettings({...settings, company_name: e.target.value})}
         />
       </div>
-      <div className="form-group" style={{ marginTop: '1rem' }}>
-        <label>PDF Output Save Path (Leave blank to save to your local Downloads folder)</label>
+      <div className="form-group mt-2">
+        <label>PDF Output Save Path (Default is Downloads)</label>
         <input 
           type="text" 
           value={settings.save_path || ""} 
           onChange={(e) => setSettings({...settings, save_path: e.target.value})}
-          placeholder="e.g. D:\Tally\Exported Invoices"
+          placeholder="e.g. D:\Tally\Invoices"
         />
-        <small style={{ color: 'var(--text-muted)' }}>The server will automatically zip and drop your files into this Windows folder.</small>
+        <small className="text-muted">The app will Drop and Select the ZIP file in this folder.</small>
       </div>
 
       <hr style={{ borderColor: 'rgba(255,255,255,0.1)', margin: '2rem 0' }} />
@@ -127,28 +98,20 @@ export default function Settings() {
       {/* Senders */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <h3>Sender Accounts</h3>
-        <button onClick={addSender} style={{ background: 'transparent', border: '1px solid var(--primary)', color: 'var(--primary)', padding: '0.4rem 1rem', borderRadius: '4px', cursor: 'pointer' }}>+ Add Account</button>
+        <button className="secondary-btn" onClick={() => addNode('senders', { email: '', app_password: '' })}>+ Add Account</button>
       </div>
       <div className="grid-2">
         {settings.senders.map((sender, index) => (
-          <div key={sender.id} style={{ background: 'rgba(0,0,0,0.2)', padding: '1.5rem', borderRadius: '12px', position: 'relative' }}>
-            <button onClick={() => removeSender(index)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '1.2rem' }}>❌</button>
-            <h4 style={{ marginBottom: '1rem' }}>Account {index + 1}</h4>
+          <div key={sender.id} className="glass-panel" style={{ padding: '1.5rem', position: 'relative' }}>
+            <button className="icon-btn" style={{ position: 'absolute', top: '1rem', right: '1rem' }} onClick={() => removeNode('senders', index)}>❌</button>
+            <h4 className="mb-2">Account {index + 1}</h4>
             <div className="form-group">
               <label>Email Address</label>
-              <input 
-                type="email" 
-                value={sender.email}
-                onChange={(e) => handleSenderChange(index, 'email', e.target.value)}
-              />
+              <input type="email" value={sender.email} onChange={(e) => updateNestedSetting('senders', index, 'email', e.target.value)} />
             </div>
             <div className="form-group">
               <label>App Password</label>
-              <input 
-                type="password" 
-                value={sender.app_password}
-                onChange={(e) => handleSenderChange(index, 'app_password', e.target.value)}
-              />
+              <input type="password" value={sender.app_password} onChange={(e) => updateNestedSetting('senders', index, 'app_password', e.target.value)} />
             </div>
           </div>
         ))}
@@ -159,48 +122,35 @@ export default function Settings() {
       {/* Bill Types */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <h3>Bill Templates</h3>
-        <button onClick={addBillType} style={{ background: 'transparent', border: '1px solid var(--primary)', color: 'var(--primary)', padding: '0.4rem 1rem', borderRadius: '4px', cursor: 'pointer' }}>+ Add Template</button>
+        <button className="secondary-btn" onClick={() => addNode('bill_types', { name: 'New Template', subject: '', body: '' })}>+ Add Template</button>
       </div>
       <div className="grid-2">
         {settings.bill_types.map((bt, index) => (
-          <div key={bt.id} style={{ background: 'rgba(0,0,0,0.2)', padding: '1.5rem', borderRadius: '12px', position: 'relative' }}>
-            <button onClick={() => removeBillType(index)} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '1.2rem' }}>❌</button>
-            <h4 style={{ marginBottom: '1rem' }}>Template: {bt.name}</h4>
+          <div key={bt.id} className="glass-panel" style={{ padding: '1.5rem', position: 'relative' }}>
+            <button className="icon-btn" style={{ position: 'absolute', top: '1rem', right: '1rem' }} onClick={() => removeNode('bill_types', index)}>❌</button>
+            <h4 className="mb-2">Template: {bt.name}</h4>
             <div className="form-group">
               <label>Name</label>
-              <input 
-                type="text" 
-                value={bt.name}
-                onChange={(e) => handleBillTypeChange(index, 'name', e.target.value)}
-              />
+              <input type="text" value={bt.name} onChange={(e) => updateNestedSetting('bill_types', index, 'name', e.target.value)} />
             </div>
             <div className="form-group">
               <label>Email Subject</label>
-              <input 
-                type="text" 
-                value={bt.subject}
-                onChange={(e) => handleBillTypeChange(index, 'subject', e.target.value)}
-              />
-              <small style={{ color: 'var(--text-muted)' }}>Placeholders: {'{company}, {name}'}</small>
+              <input type="text" value={bt.subject} onChange={(e) => updateNestedSetting('bill_types', index, 'subject', e.target.value)} />
+              <small className="text-muted">Placeholders: {'{company}, {name}'}</small>
             </div>
             <div className="form-group">
-              <label>Email Body</label>
-              <textarea 
-                rows="5"
-                value={bt.body}
-                onChange={(e) => handleBillTypeChange(index, 'body', e.target.value)}
-              />
+              <label>Body Content</label>
+              <textarea rows="5" value={bt.body} onChange={(e) => updateNestedSetting('bill_types', index, 'body', e.target.value)} />
             </div>
           </div>
         ))}
       </div>
 
       <div className="mt-2" style={{ textAlign: 'right' }}>
-        <button className="primary-btn" onClick={handleSave} style={{ width: 'auto' }}>
+        <button className="primary-btn pulse" onClick={handleSave} style={{ width: 'auto' }}>
           💾 Save Configuration
         </button>
       </div>
-
     </div>
   );
 }

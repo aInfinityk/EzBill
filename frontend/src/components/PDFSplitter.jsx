@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react';
 
+const API_BASE = '/api';
+
 export default function PDFSplitter() {
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -7,43 +9,27 @@ export default function PDFSplitter() {
   const [savedPathUI, setSavedPathUI] = useState('');
   const fileInputRef = useRef(null);
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    e.currentTarget.classList.add('active');
-  };
-
-  const handleDragLeave = (e) => {
-    e.preventDefault();
-    e.currentTarget.classList.remove('active');
-  };
-
   const addFiles = (newFiles) => {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
     if (pdfs.length > 0) {
       setFiles(prev => [...prev, ...pdfs]);
       setStatus('');
     } else {
-      setStatus('Please drop valid PDF files only.');
+      setStatus('Error: Please drop valid PDF files only.');
     }
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     e.currentTarget.classList.remove('active');
-    if (e.dataTransfer.files) {
-      addFiles(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files) addFiles(e.dataTransfer.files);
   };
 
   const handleFileChange = (e) => {
-    if (e.target.files) {
-      addFiles(e.target.files);
-    }
+    if (e.target.files) addFiles(e.target.files);
   };
 
-  const removeFile = (indexToRemove) => {
-    setFiles(files.filter((_, i) => i !== indexToRemove));
-  };
+  const removeFile = (idx) => setFiles(files.filter((_, i) => i !== idx));
 
   const processSplit = async () => {
     if (files.length === 0) return;
@@ -52,24 +38,17 @@ export default function PDFSplitter() {
     setStatus('Processing PDFs (this might take a few seconds)...');
 
     const formData = new FormData();
-    files.forEach(file => {
-        formData.append('files', file);
-    });
+    files.forEach(file => formData.append('files', file));
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/split-pdf', {
-        method: 'POST',
-        body: formData,
-      });
-
+      const res = await fetch(`${API_BASE}/split-pdf`, { method: 'POST', body: formData });
       if (!res.ok) {
         const errorData = await res.json().catch(() => null);
-        throw new Error(errorData?.detail || "Failed to split PDFs. Check server logs.");
+        throw new Error(errorData?.detail || "Failed to split PDFs.");
       }
-
       const data = await res.json();
       if (data.saved_path) {
-          setStatus(`Successfully split! Saved strictly into: ${data.saved_path}`);
+          setStatus(`Successfully split! Saved into: ${data.saved_path}`);
           setSavedPathUI(data.saved_path);
       } else {
           throw new Error("Invalid response from server.");
@@ -84,7 +63,7 @@ export default function PDFSplitter() {
 
   const handleOpenFolder = async () => {
     try {
-      await fetch('http://127.0.0.1:8000/api/open-folder', {
+      await fetch(`${API_BASE}/open-folder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: savedPathUI })
@@ -103,41 +82,27 @@ export default function PDFSplitter() {
 
       <div 
         className="drop-zone"
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
+        onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('active'); }}
+        onDragLeave={(e) => { e.preventDefault(); e.currentTarget.classList.remove('active'); }}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current.click()}
       >
         <div className="drop-icon">📄</div>
-        <h3>Drag & Drop your Tally PDFs here</h3>
-        <p style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>Or click to browse files</p>
+        <h3>Drop PDFs here to split</h3>
+        <p className="text-muted mt-2">Or click to browse files</p>
       </div>
 
-      <input 
-        type="file" 
-        accept="application/pdf"
-        ref={fileInputRef} 
-        style={{ display: 'none' }} 
-        onChange={handleFileChange}
-        multiple
-      />
+      <input type="file" accept="application/pdf" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} />
 
       {files.length > 0 && (
-        <div style={{ marginBottom: '1.5rem' }}>
+        <div className="file-list mb-2">
           <h4>Queued Files:</h4>
-          <ul style={{ listStyle: 'none', marginTop: '0.5rem' }}>
-            {files.map((file, i) => (
-              <li key={i} style={{ display: 'flex', justifyContent: 'space-between', background: 'rgba(255,255,255,0.05)', padding: '0.5rem 1rem', borderRadius: '8px', marginBottom: '0.5rem' }}>
-                <span style={{ color: 'var(--primary)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{file.name}</span>
-                <button 
-                  onClick={(e) => { e.stopPropagation(); removeFile(i); }}
-                  style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontWeight: 'bold' }}
-                >
-                  ❌
-                </button>
-              </li>
-            ))}
-          </ul>
+          {files.map((file, i) => (
+            <div key={i} className="file-item">
+              <span className="file-info">📄 {file.name}</span>
+              <button className="icon-btn" onClick={(e) => { e.stopPropagation(); removeFile(i); }}>❌</button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -148,17 +113,13 @@ export default function PDFSplitter() {
       )}
 
       {savedPathUI && (
-        <button 
-          className="secondary-btn mb-2" 
-          onClick={handleOpenFolder} 
-          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-        >
+        <button className="secondary-btn mb-2" onClick={handleOpenFolder} style={{ width: '100%' }}>
           📂 Open in Windows Explorer
         </button>
       )}
 
       <button className="primary-btn pulse" onClick={processSplit} disabled={files.length === 0 || loading}>
-        {loading ? '⏳ Processing...' : '✂️ Split All & Download ZIP'}
+        {loading ? '⏳ Processing...' : '✂️ Split All & Save ZIP'}
       </button>
     </div>
   );
