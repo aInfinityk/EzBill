@@ -1,3 +1,4 @@
+.gitignore
 node_modules/
 dist/
 .env
@@ -5,3 +6,4 @@ backend/temp/
 backend/__pycache__/
 frontend/node_modules/
 frontend/dist/
+ROADMAP.md
