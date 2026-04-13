@@ -2,44 +2,38 @@ import { useState, useEffect } from 'react';
 
 const API_BASE = '/api';
 
-export default function Settings() {
-  const [settings, setSettings] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [saveStatus, setSaveStatus] = useState(null);
+export default function Settings({ settings, onStatus, onRefresh }) {
+  // We keep a local draft of settings for editing
+  const [draft, setDraft] = useState(null);
+  const [activeSubTab, setActiveSubTab] = useState('profiles'); // profiles, repository, preferences
 
+  // Sync draft with settings from props whenever settings are refreshed or loaded
   useEffect(() => {
-    fetch(`${API_BASE}/settings`)
-      .then(res => res.json())
-      .then(data => {
-        setSettings(data);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error("Failed to load settings:", err);
-        setLoading(false);
-      });
-  }, []);
+    if (settings) {
+      setDraft(JSON.parse(JSON.stringify(settings)));
+    }
+  }, [settings]);
 
   const handleSave = async () => {
     try {
-      setSaveStatus('Saving...');
+      onStatus('Synchronizing system configuration...', 'loading');
       const res = await fetch(`${API_BASE}/settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
+        body: JSON.stringify(draft)
       });
       const data = await res.json();
       if(data.status === 'success') {
-        setSaveStatus('Success! Settings saved. ✅');
-        setTimeout(() => setSaveStatus(null), 3000);
+        onStatus('System configuration applied successfully.', 'success');
+        onRefresh(); // Trigger global refresh in App.jsx
       }
     } catch(err) {
-      setSaveStatus('Error: Failed to save. ❌');
+      onStatus(err.message || 'Failed to apply configuration.', 'error');
     }
   };
 
   const handleTestConnection = async (senderId) => {
-    setSaveStatus('Testing account connection... ⏳');
+    onStatus('Running connectivity diagnostics...', 'loading');
     try {
       const resp = await fetch(`${API_BASE}/test-connection`, {
         method: 'POST',
@@ -47,131 +41,235 @@ export default function Settings() {
         body: JSON.stringify({ sender_id: senderId })
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.detail || 'Connection failed');
-      setSaveStatus(`Success: ${data.message} ✅`);
+      if (!resp.ok) throw new Error(data.detail || 'Service unreachable');
+      onStatus(`Diagnostics Passed: ${data.message}`, 'success');
     } catch (err) {
-      setSaveStatus(`Connection Error: ${err.message} ❌`);
+      onStatus(err.message, 'error');
     }
-    setTimeout(() => setSaveStatus(null), 5000);
   };
 
-  const updateNestedSetting = (category, index, field, value) => {
-    const newSettings = {...settings};
-    newSettings[category][index][field] = value;
-    setSettings(newSettings);
+  // Draft update helpers
+  const updateMasterTemplate = (index, field, value) => {
+    const newDraft = { ...draft };
+    newDraft.master_bill_types[index][field] = value;
+    setDraft(newDraft);
   };
 
-  const addNode = (category, template) => {
-    const newSettings = {...settings};
-    newSettings[category].push({ ...template, id: category.slice(0, -1) + Date.now() });
-    setSettings(newSettings);
+  const addMasterTemplate = () => {
+    const newDraft = { ...draft };
+    const id = "template_" + Date.now();
+    newDraft.master_bill_types.push({ id, name: 'New Service Profile', subject: 'Invoicing - {company}', body: 'Dear {name},' });
+    setDraft(newDraft);
   };
 
-  const removeNode = (category, index) => {
-    const newSettings = {...settings};
-    newSettings[category].splice(index, 1);
-    setSettings(newSettings);
+  const removeMasterTemplate = (index) => {
+    const newDraft = { ...draft };
+    newDraft.master_bill_types.splice(index, 1);
+    setDraft(newDraft);
   };
 
-  if (loading) return <div className="animate-fade-in text-muted">Loading settings...</div>;
-  if (!settings) return <div className="animate-fade-in text-muted">API Error. Check console.</div>;
+  const updateSender = (index, field, value) => {
+    const newDraft = { ...draft };
+    newDraft.senders[index][field] = value;
+    setDraft(newDraft);
+  };
+
+  const addSender = () => {
+    const newDraft = { ...draft };
+    newDraft.senders.push({ id: "sender_" + Date.now(), email: '', app_password: '', company_name: '', assigned_template_ids: [] });
+    setDraft(newDraft);
+  };
+
+  const removeSender = (index) => {
+    const newDraft = { ...draft };
+    newDraft.senders.splice(index, 1);
+    setDraft(newDraft);
+  };
+
+  const assignTemplate = (senderIndex, templateId) => {
+    const newDraft = { ...draft };
+    if (!newDraft.senders[senderIndex].assigned_template_ids.includes(templateId)) {
+        newDraft.senders[senderIndex].assigned_template_ids.push(templateId);
+    }
+    setDraft(newDraft);
+  };
+
+  const unassignTemplate = (senderIndex, templateId) => {
+    const newDraft = { ...draft };
+    newDraft.senders[senderIndex].assigned_template_ids = 
+        newDraft.senders[senderIndex].assigned_template_ids.filter(id => id !== templateId);
+    setDraft(newDraft);
+  };
+
+  if (!draft) return <div className="animate-fade-in text-muted">Retrieving system states...</div>;
 
   return (
     <div className="animate-fade-in">
       <div className="page-header">
-        <h1 className="page-title">Configuration</h1>
-        <p className="page-subtitle">Manage sender accounts and email templates.</p>
+        <h1 className="page-title">System Settings</h1>
+        <p className="page-subtitle">Configure your service profiles, templates, and global preferences.</p>
       </div>
 
-      {saveStatus && (
-        <div className={saveStatus.includes('Error') ? "alert-error" : "alert-success"}>
-          {saveStatus}
-        </div>
-      )}
-
-      <h3 className="mb-2">Global Settings</h3>
-      <div className="form-group mt-2">
-        <label>PDF Output Save Path (Default is Downloads)</label>
-        <input 
-          type="text" 
-          value={settings.save_path || ""} 
-          onChange={(e) => setSettings({...settings, save_path: e.target.value})}
-          placeholder="e.g. D:\Tally\Invoices"
-        />
-        <small className="text-muted">The app will Drop and Select the ZIP file in this folder.</small>
-      </div>
-
-      <hr style={{ borderColor: 'rgba(255,255,255,0.1)', margin: '2rem 0' }} />
-
-      {/* Senders */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-        <h3>Sender Accounts</h3>
-        <button className="secondary-btn" onClick={() => addNode('senders', { email: '', app_password: '', company_name: '' })}>+ Add Account</button>
-      </div>
-      <div className="grid-2">
-        {settings.senders.map((sender, index) => (
-          <div key={sender.id} className="glass-panel" style={{ padding: '1.5rem', position: 'relative' }}>
-            <button className="icon-btn" style={{ position: 'absolute', top: '1rem', right: '1rem' }} onClick={() => removeNode('senders', index)}>❌</button>
-            <h4 className="mb-2">Account {index + 1}</h4>
-            <div className="form-group">
-              <label>Company Display Name</label>
-              <input type="text" value={sender.company_name || ""} placeholder="Ex. Rajani & Co." onChange={(e) => updateNestedSetting('senders', index, 'company_name', e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label>Email Address</label>
-              <input type="email" value={sender.email} onChange={(e) => updateNestedSetting('senders', index, 'email', e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label>App Password</label>
-              <input type="password" value={sender.app_password} onChange={(e) => updateNestedSetting('senders', index, 'app_password', e.target.value)} />
-            </div>
-            <div className="mt-2">
-              <button 
-                type="button" 
-                className="secondary-btn" 
-                style={{ fontSize: '0.75rem', padding: '0.4rem 0.8rem' }}
-                onClick={() => handleTestConnection(sender.id)}
-              >
-                🔌 Test Connection
-              </button>
-            </div>
+      <div className="settings-layout">
+        <nav className="settings-nav">
+          <button 
+            className={`settings-nav-item ${activeSubTab === 'profiles' ? 'active' : ''}`}
+            onClick={() => setActiveSubTab('profiles')}
+          >
+            👤 Sender Profiles
+          </button>
+          <button 
+            className={`settings-nav-item ${activeSubTab === 'repository' ? 'active' : ''}`}
+            onClick={() => setActiveSubTab('repository')}
+          >
+            📚 Template Repository
+          </button>
+          <button 
+            className={`settings-nav-item ${activeSubTab === 'preferences' ? 'active' : ''}`}
+            onClick={() => setActiveSubTab('preferences')}
+          >
+            ⚙️ App Preferences
+          </button>
+          
+          <div style={{ marginTop: 'auto', paddingTop: '2rem' }}>
+            <button className="primary-btn pulse" onClick={handleSave}>
+              Apply Changes
+            </button>
           </div>
-        ))}
-      </div>
+        </nav>
 
-      <hr style={{ borderColor: 'rgba(255,255,255,0.1)', margin: '2rem 0' }} />
+        <section className="settings-content">
+          
+          {/* --- SENDER PROFILES TAB --- */}
+          {activeSubTab === 'profiles' && (
+            <div className="animate-fade-in">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h3>Service Sender Profiles</h3>
+                <button className="secondary-btn" style={{ fontSize: '0.8rem' }} onClick={addSender}>+ New Profile</button>
+              </div>
 
-      {/* Bill Types */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-        <h3>Bill Templates</h3>
-        <button className="secondary-btn" onClick={() => addNode('bill_types', { name: 'New Template', subject: '', body: '' })}>+ Add Template</button>
-      </div>
-      <div className="grid-2">
-        {settings.bill_types.map((bt, index) => (
-          <div key={bt.id} className="glass-panel" style={{ padding: '1.5rem', position: 'relative' }}>
-            <button className="icon-btn" style={{ position: 'absolute', top: '1rem', right: '1rem' }} onClick={() => removeNode('bill_types', index)}>❌</button>
-            <h4 className="mb-2">Template: {bt.name}</h4>
-            <div className="form-group">
-              <label>Name</label>
-              <input type="text" value={bt.name} onChange={(e) => updateNestedSetting('bill_types', index, 'name', e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label>Email Subject</label>
-              <input type="text" value={bt.subject} onChange={(e) => updateNestedSetting('bill_types', index, 'subject', e.target.value)} />
-              <small className="text-muted">Placeholders: {'{company}, {name}'}</small>
-            </div>
-            <div className="form-group">
-              <label>Body Content</label>
-              <textarea rows="5" value={bt.body} onChange={(e) => updateNestedSetting('bill_types', index, 'body', e.target.value)} />
-            </div>
-          </div>
-        ))}
-      </div>
+              {draft.senders.map((sender, sIdx) => (
+                <div key={sender.id} className="glass-panel mb-2" style={{ padding: '1.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <div>
+                            <h4 style={{ color: 'var(--primary)', marginBottom: '0.25rem' }}>{sender.company_name || 'Unidentified Entity'}</h4>
+                            <p className="text-muted" style={{ fontSize: '0.8rem' }}>{sender.email || 'No email configured'}</p>
+                        </div>
+                        <button className="icon-btn" onClick={() => removeSender(sIdx)}>❌</button>
+                    </div>
+                    
+                    <div className="grid-2 mt-2">
+                        <div className="form-group">
+                            <label>Display Name</label>
+                            <input type="text" value={sender.company_name} onChange={(e) => updateSender(sIdx, 'company_name', e.target.value)} />
+                        </div>
+                        <div className="form-group">
+                            <label>SMTP Email Address</label>
+                            <input type="email" value={sender.email} onChange={(e) => updateSender(sIdx, 'email', e.target.value)} />
+                        </div>
+                    </div>
+                    
+                    <div className="form-group">
+                        <label>Secure App Password</label>
+                        <input type="password" value={sender.app_password} onChange={(e) => updateSender(sIdx, 'app_password', e.target.value)} />
+                    </div>
 
-      <div className="mt-2" style={{ textAlign: 'right' }}>
-        <button className="primary-btn pulse" onClick={handleSave} style={{ width: 'auto' }}>
-          💾 Save Configuration
-        </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <button className="secondary-btn" style={{ fontSize: '0.75rem', padding: '0.4rem 0.8rem' }} onClick={() => handleTestConnection(sender.id)}>
+                            Run Diagnostics
+                        </button>
+                    </div>
+
+                    <div style={{ marginTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '1rem' }}>
+                        <h5 className="mb-2" style={{ fontSize: '0.9rem' }}>📦 Assigned Service Packages</h5>
+                        <div style={{ display: 'flex', gap: '1rem' }}>
+                            <div style={{ flex: 1 }}>
+                                <p className="text-muted mb-1" style={{ fontSize: '0.7rem' }}>Available in Repository</p>
+                                <div className="glass-panel" style={{ maxHeight: '180px', overflowY: 'auto', padding: '0.25rem', background: 'rgba(0,0,0,0.2)' }}>
+                                    {draft.master_bill_types
+                                      .filter(bt => !sender.assigned_template_ids.includes(bt.id))
+                                      .map(bt => (
+                                        <div key={bt.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.4rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                                            <span style={{ fontSize: '0.75rem' }}>{bt.name}</span>
+                                            <button className="icon-btn" style={{ color: 'var(--primary)' }} onClick={() => assignTemplate(sIdx, bt.id)}>➕</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                            <div style={{ flex: 1 }}>
+                                <p className="text-muted mb-1" style={{ fontSize: '0.7rem' }}>Currently Active</p>
+                                <div className="glass-panel" style={{ maxHeight: '180px', overflowY: 'auto', padding: '0.25rem', background: 'rgba(139, 92, 246, 0.05)' }}>
+                                    {draft.master_bill_types
+                                      .filter(bt => sender.assigned_template_ids.includes(bt.id))
+                                      .map(bt => (
+                                        <div key={bt.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.4rem', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                                            <span style={{ fontSize: '0.75rem' }}>{bt.name}</span>
+                                            <button className="icon-btn" style={{ color: '#ef4444' }} onClick={() => unassignTemplate(sIdx, bt.id)}>➖</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* --- REPOSITORY TAB --- */}
+          {activeSubTab === 'repository' && (
+            <div className="animate-fade-in">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                  <div>
+                      <h3>Template Recipe Repository</h3>
+                      <p className="text-muted" style={{ fontSize: '0.8rem' }}>Centralized storage for all email communication formats.</p>
+                  </div>
+                  <button className="secondary-btn" onClick={addMasterTemplate}>+ New Recipe</button>
+              </div>
+              
+              <div className="grid-2">
+                  {draft.master_bill_types.map((template, idx) => (
+                      <div key={template.id} className="glass-panel" style={{ padding: '1rem', background: 'rgba(255,255,255,0.03)', position: 'relative' }}>
+                          <button className="icon-btn" style={{ position: 'absolute', top: '0.5rem', right: '0.5rem' }} onClick={() => removeMasterTemplate(idx)}>❌</button>
+                          <div className="form-group">
+                              <label style={{ fontSize: '0.7rem' }}>Package Identifier</label>
+                              <input type="text" style={{ padding: '0.4rem' }} value={template.name} onChange={(e) => updateMasterTemplate(idx, 'name', e.target.value)} />
+                          </div>
+                          <div className="form-group">
+                              <label style={{ fontSize: '0.7rem' }}>Subject Header (Supports placeholders)</label>
+                              <input type="text" style={{ padding: '0.4rem' }} value={template.subject} onChange={(e) => updateMasterTemplate(idx, 'subject', e.target.value)} />
+                          </div>
+                          <div className="form-group">
+                              <label style={{ fontSize: '0.7rem' }}>Email Content</label>
+                              <textarea rows="4" style={{ padding: '0.4rem', fontSize: '0.85rem' }} value={template.body} onChange={(e) => updateMasterTemplate(idx, 'body', e.target.value)} />
+                          </div>
+                      </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* --- PREFERENCES TAB --- */}
+          {activeSubTab === 'preferences' && (
+            <div className="animate-fade-in glass-panel" style={{ padding: '2rem' }}>
+              <h3>Global Preferences</h3>
+              <p className="text-muted mb-2" style={{ fontSize: '0.8rem' }}>System-wide settings that affect all accounts.</p>
+              
+              <div className="form-group">
+                <label>Default Output Directory (PDF Processing)</label>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input type="text" value={draft.save_path || ''} onChange={(e) => setDraft({...draft, save_path: e.target.value})} placeholder="C:\Users\Documents\TallyOutput" />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label>Primary Business Identity</label>
+                <input type="text" value={draft.company_name || ''} onChange={(e) => setDraft({...draft, company_name: e.target.value})} />
+              </div>
+            </div>
+          )}
+
+        </section>
       </div>
     </div>
   );

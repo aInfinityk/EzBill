@@ -1,71 +1,99 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import BillSender from './components/BillSender';
 import PDFSplitter from './components/PDFSplitter';
 import Settings from './components/Settings';
 import TaskMonitor from './components/TaskMonitor';
+import StatusToast from './components/StatusToast';
+
+const API_BASE = '/api';
 
 function App() {
-  const [activeTab, setActiveTab] = useState('send'); // 'send', 'split', 'settings'
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [activeTab, setActiveTab] = useState('send');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [status, setStatus] = useState(null);
+  const [settings, setSettings] = useState(null);
+
+  const fetchSettings = () => {
+    fetch(`${API_BASE}/settings`)
+      .then(res => res.json())
+      .then(data => {
+        // Migration logic for data structure safety
+        if (!data.master_bill_types) data.master_bill_types = data.bill_types || [];
+        data.senders = data.senders.map(s => ({
+            ...s,
+            assigned_template_ids: s.assigned_template_ids || []
+        }));
+        setSettings(data);
+      })
+      .catch(err => console.error("Critical: Failed to sync system configuration.", err));
+  };
+
+  useEffect(() => {
+    fetchSettings();
+  }, []);
+
+  const triggerStatus = (message, type = 'loading') => {
+    setStatus({ message, type });
+  };
+
+  const clearStatus = () => setStatus(null);
 
   return (
     <div className="app-container">
-      {/* Sidebar Navigation */}
-      <nav className={`sidebar ${isCollapsed ? 'collapsed' : ''}`}>
-        <div className="collapse-toggle" onClick={() => setIsCollapsed(!isCollapsed)}>
-          {isCollapsed ? '»' : '«'}
-        </div>
+      {status && <StatusToast status={status} onClear={clearStatus} />}
 
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="logo">
-          <span>⚡ TallySender</span>
-          {isCollapsed && <span>⚡</span>}
+          <span>{sidebarCollapsed ? 'T' : 'TallySender'}</span>
         </div>
         
-        <div className="nav-links mt-2">
+        <div className="collapse-toggle" onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>
+          {sidebarCollapsed ? '→' : '←'}
+        </div>
+
+        <nav className="nav-links">
           <button 
             className={`nav-btn ${activeTab === 'send' ? 'active' : ''}`}
             onClick={() => setActiveTab('send')}
-            title="Send Bills"
           >
-            <i>📨</i>
+            <span>✉️</span>
             <span>Send Bills</span>
           </button>
+          
           <button 
             className={`nav-btn ${activeTab === 'split' ? 'active' : ''}`}
             onClick={() => setActiveTab('split')}
-            title="Split PDF"
           >
-            <i>📄</i>
+            <span>📄</span>
             <span>Split PDF</span>
           </button>
+          
           <button 
             className={`nav-btn ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => setActiveTab('settings')}
-            title="Settings"
           >
-            <i>⚙️</i>
+            <span>⚙️</span>
             <span>Settings</span>
           </button>
-        </div>
-      </nav>
+        </nav>
+      </aside>
 
-      {/* Main Content Area */}
       <main className="main-content">
-        <div className="glass-panel" style={{ padding: '2rem', minHeight: '80vh' }}>
-          <div style={{ display: activeTab === 'send' ? 'block' : 'none' }}>
-            <BillSender />
-          </div>
-          <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
-            <PDFSplitter />
-          </div>
-          <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
-            <Settings />
-          </div>
+        {/* We use CSS display to keep tabs mounted and preserve their state */}
+        <div style={{ display: activeTab === 'send' ? 'block' : 'none' }}>
+          <BillSender settings={settings} onStatus={triggerStatus} />
         </div>
+        
+        <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
+          <PDFSplitter onStatus={triggerStatus} />
+        </div>
+        
+        <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
+          <Settings settings={settings} onStatus={triggerStatus} onRefresh={fetchSettings} />
+        </div>
+        
+        <TaskMonitor />
       </main>
-
-      {/* Global Task Monitoring Panel */}
-      <TaskMonitor />
     </div>
   );
 }

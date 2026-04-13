@@ -2,10 +2,9 @@ import { useState, useRef } from 'react';
 
 const API_BASE = '/api';
 
-export default function PDFSplitter() {
+export default function PDFSplitter({ onStatus }) {
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState('');
   const [savedPathUI, setSavedPathUI] = useState('');
   const fileInputRef = useRef(null);
 
@@ -13,9 +12,8 @@ export default function PDFSplitter() {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
     if (pdfs.length > 0) {
       setFiles(prev => [...prev, ...pdfs]);
-      setStatus('');
     } else {
-      setStatus('Error: Please drop valid PDF files only.');
+      onStatus('Please select valid PDF documents.', 'error');
     }
   };
 
@@ -35,7 +33,7 @@ export default function PDFSplitter() {
     if (files.length === 0) return;
 
     setLoading(true);
-    setStatus('Processing PDFs (this might take a few seconds)...');
+    onStatus('Executing batch extraction...', 'loading');
 
     const formData = new FormData();
     files.forEach(file => formData.append('files', file));
@@ -44,18 +42,18 @@ export default function PDFSplitter() {
       const res = await fetch(`${API_BASE}/split-pdf`, { method: 'POST', body: formData });
       if (!res.ok) {
         const errorData = await res.json().catch(() => null);
-        throw new Error(errorData?.detail || "Failed to split PDFs.");
+        throw new Error(errorData?.detail || "Batch processing failed.");
       }
       const data = await res.json();
       if (data.saved_path) {
-          setStatus(`Successfully split! Saved into: ${data.saved_path}`);
+          onStatus('Batch extraction completed successfully.', 'success');
           setSavedPathUI(data.saved_path);
+          setFiles([]);
       } else {
-          throw new Error("Invalid response from server.");
+          throw new Error("Synchronous response invalid.");
       }
     } catch (err) {
-      console.error(err);
-      setStatus(`Error: ${err.message}`);
+      onStatus(err.message, 'error');
     } finally {
       setLoading(false);
     }
@@ -69,7 +67,7 @@ export default function PDFSplitter() {
         body: JSON.stringify({ path: savedPathUI })
       });
     } catch (err) {
-      console.error("Failed to open folder", err);
+      console.error("Failed to open directory", err);
     }
   };
 
@@ -77,7 +75,7 @@ export default function PDFSplitter() {
     <div className="animate-fade-in">
       <div className="page-header">
         <h1 className="page-title">Split PDF</h1>
-        <p className="page-subtitle">Drop multi-page PDFs here to split them into individual files.</p>
+        <p className="page-subtitle">Batch process multi-page PDFs into individual invoice files.</p>
       </div>
 
       <div 
@@ -88,15 +86,15 @@ export default function PDFSplitter() {
         onClick={() => fileInputRef.current.click()}
       >
         <div className="drop-icon">📄</div>
-        <h3>Drop PDFs here to split</h3>
-        <p className="text-muted mt-2">Or click to browse files</p>
+        <h3>Drop PDF batches here</h3>
+        <p className="text-muted mt-2">Or click to browse file system</p>
       </div>
 
       <input type="file" accept="application/pdf" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} />
 
       {files.length > 0 && (
-        <div className="file-list mb-2">
-          <h4>Queued Files:</h4>
+        <div className="file-list mb-2 animate-fade-in">
+          <h4>Batch Queue:</h4>
           {files.map((file, i) => (
             <div key={i} className="file-item">
               <span className="file-info">📄 {file.name}</span>
@@ -106,20 +104,14 @@ export default function PDFSplitter() {
         </div>
       )}
 
-      {status && (
-        <div className={status.includes('Error') ? "alert-error mb-2" : "alert-success mb-2"}>
-          {status}
-        </div>
-      )}
-
       {savedPathUI && (
         <button className="secondary-btn mb-2" onClick={handleOpenFolder} style={{ width: '100%' }}>
-          📂 Open in Windows Explorer
+          📂 Open Archive in Explorer
         </button>
       )}
 
       <button className="primary-btn pulse" onClick={processSplit} disabled={files.length === 0 || loading}>
-        {loading ? '⏳ Processing...' : '✂️ Split All & Save ZIP'}
+        {loading ? '⏳ Processing Batch...' : '✂️ Initiate Extraction'}
       </button>
     </div>
   );

@@ -1,9 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 
-const API_BASE = '/api';
-
-export default function BillSender() {
-  const [settings, setSettings] = useState(null);
+export default function BillSender({ settings, onStatus }) {
   const [files, setFiles] = useState([]);
   
   // Form state
@@ -14,27 +11,40 @@ export default function BillSender() {
   const [billTypeId, setBillTypeId] = useState('');
   const [phone, setPhone] = useState('');
   
-  const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const fileInputRef = useRef(null);
 
+  // Initialize form when settings load or change
   useEffect(() => {
-    fetch(`${API_BASE}/settings`)
-      .then(res => res.json())
-      .then(data => {
-        setSettings(data);
-        if(data.senders?.length > 0) setSenderId(data.senders[0].id);
-        if(data.bill_types?.length > 0) setBillTypeId(data.bill_types[0].id);
-      })
-      .catch(err => console.error("Failed to load settings:", err));
-  }, []);
+    if (!settings) return;
+    
+    // Default to first sender if nothing selected
+    if (!senderId && settings.senders?.length > 0) {
+      const firstSender = settings.senders[0];
+      setSenderId(firstSender.id);
+      if (firstSender.assigned_template_ids?.length > 0) {
+        setBillTypeId(firstSender.assigned_template_ids[0]);
+      }
+    }
+  }, [settings, senderId]);
+
+  // Sync Bill Type list when Sender changes or settings update
+  useEffect(() => {
+    if (!settings || !senderId) return;
+    const currentSender = settings.senders.find(s => s.id === senderId);
+    if (currentSender?.assigned_template_ids?.length > 0) {
+      // If current billTypeId is not in the new sender's list, reset it
+      if (!currentSender.assigned_template_ids.includes(billTypeId)) {
+        setBillTypeId(currentSender.assigned_template_ids[0]);
+      }
+    } else {
+      setBillTypeId('');
+    }
+  }, [senderId, settings, billTypeId]);
 
   const addFiles = (newFiles) => {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
-    if (pdfs.length > 0) {
-      setFiles(prev => [...prev, ...pdfs]);
-      setStatus('');
-    }
+    if (pdfs.length > 0) setFiles(prev => [...prev, ...pdfs]);
   };
 
   const handleDrop = (e) => {
@@ -52,12 +62,12 @@ export default function BillSender() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (files.length === 0) {
-      setStatus('Error: Please select at least one PDF file.');
+      onStatus('Please select at least one PDF invoice.', 'error');
       return;
     }
 
     setLoading(true);
-    setStatus('📡 Sending request to backend...');
+    onStatus('Processing dispatch request...', 'loading');
 
     const formData = new FormData();
     files.forEach(f => formData.append('files', f));
@@ -69,20 +79,19 @@ export default function BillSender() {
     formData.append('phone', phone);
 
     try {
-      const res = await fetch(`${API_BASE}/send-bill`, { method: 'POST', body: formData });
+      const res = await fetch('/api/send-bill', { method: 'POST', body: formData });
       const data = await res.json();
       
-      if (!res.ok) throw new Error(data.detail || "Failed to start task.");
+      if (!res.ok) throw new Error(data.detail || "Dispatch failed.");
 
       if (data.status === 'enqueued') {
-        setStatus('✅ Task started! Monitor progress in the bottom right.');
-        setFiles([]); // Clear files, but text inputs stay for bulk speed
+        onStatus('Dispatch task initiated successfully.', 'success');
+        setFiles([]); 
       } else {
-        setStatus('Success! Bill processed.');
+        onStatus('Invoice processed and sent.', 'success');
       }
     } catch (err) {
-      console.error(err);
-      setStatus(`Error: ${err.message}`);
+      onStatus(err.message, 'error');
     } finally {
       setLoading(false);
     }
@@ -91,7 +100,7 @@ export default function BillSender() {
   const handleWhatsApp = (e) => {
     e.preventDefault();
     if (!phone || !receiverName) {
-      setStatus('Error: Please enter Receiver Name and Phone for WhatsApp.');
+      onStatus('Receiver Name and Phone are required for WhatsApp alerts.', 'error');
       return;
     }
     const safePhone = phone.replace(/[^0-9]/g, '');
@@ -109,17 +118,21 @@ export default function BillSender() {
     return text.replaceAll('{company}', company).replaceAll('{name}', receiverName || '[Name]');
   };
 
-  if (!settings) return <div className="text-muted animate-fade-in">Loading...</div>;
+  if (!settings) return <div className="text-muted animate-fade-in">Establishing secure connection...</div>;
 
   const currentSender = settings?.senders?.find(s => s.id === senderId);
   const currentCompany = currentSender?.company_name || "Tally Sender";
-  const currentBillType = settings?.bill_types?.find(b => b.id === billTypeId);
+  
+  const availableTemplates = (settings.master_bill_types || [])
+    .filter(bt => currentSender?.assigned_template_ids?.includes(bt.id));
+    
+  const currentBillType = availableTemplates.find(b => b.id === billTypeId);
 
   return (
     <div className="animate-fade-in">
       <div className="page-header">
         <h1 className="page-title">Send Bill - <span style={{ color: 'var(--primary)' }}>{currentCompany}</span></h1>
-        <p className="page-subtitle">Configure the email and upload the invoice PDF as <strong>{currentCompany}</strong>.</p>
+        <p className="page-subtitle">Configure dispatch details for <strong>{currentCompany}</strong>.</p>
       </div>
 
       <div 
@@ -132,7 +145,7 @@ export default function BillSender() {
         <div className="drop-icon">📤</div>
         {files.length > 0 ? (
           <div className="file-list" onClick={(e) => e.stopPropagation()}>
-            <p className="mb-2 text-muted">{files.length} file(s) queued:</p>
+            <p className="mb-2 text-muted">{files.length} file(s) queued for dispatch:</p>
             {files.map((f, i) => (
               <div key={i} className="file-item">
                 <span className="file-info">📄 {f.name}</span>
@@ -146,17 +159,11 @@ export default function BillSender() {
       </div>
       <input type="file" accept="application/pdf" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} />
 
-      {status && (
-        <div className={status.includes('Error') ? "alert-error" : "alert-success"}>
-          {status}
-        </div>
-      )}
-
       <form onSubmit={handleSubmit}>
         <div className="grid-2">
           <div>
             <div className="form-group">
-              <label>Sender Account</label>
+              <label>Service Account Profile</label>
               <select value={senderId} onChange={e => setSenderId(e.target.value)} required>
                 {settings.senders.map(s => (
                   <option key={s.id} value={s.id}>
@@ -177,21 +184,24 @@ export default function BillSender() {
             </div>
 
             <div className="form-group">
-              <label>CC Email (optional)</label>
+              <label>CC Email (Carbon Copy)</label>
               <input type="text" value={ccEmail} onChange={e => setCcEmail(e.target.value)} placeholder="Ex. manager@example.com" />
             </div>
           </div>
 
           <div>
             <div className="form-group">
-              <label>Bill Type (Template)</label>
+              <label>Service Package (Email Template)</label>
               <select value={billTypeId} onChange={e => setBillTypeId(e.target.value)} required>
-                {settings.bill_types.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {availableTemplates.map(b => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+                {availableTemplates.length === 0 && <option value="">No packages assigned</option>}
               </select>
             </div>
 
             <div className="form-group">
-              <label>Receiver Phone Number (for WhatsApp)</label>
+              <label>WhatsApp Contact Number</label>
               <input type="text" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ex. +91 9876543210" />
             </div>
           </div>
@@ -199,7 +209,7 @@ export default function BillSender() {
 
         {currentBillType && (
           <div className="preview-panel">
-            <div className="preview-title">📧 Live Email Preview</div>
+            <div className="preview-title">📧 Live Document Preview</div>
             <div className="preview-meta">
               <div className="preview-meta-row">
                 <span className="preview-label">From:</span>
@@ -217,9 +227,9 @@ export default function BillSender() {
         )}
 
         <div className="mt-2" style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-          <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 Send WhatsApp</button>
-          <button type="submit" className="primary-btn pulse" disabled={loading}>
-            {loading ? '🚀 Initializing...' : '✉️ Send Mail'}
+          <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 WhatsApp Alert</button>
+          <button type="submit" className="primary-btn pulse" disabled={loading} style={{ width: 'auto' }}>
+            {loading ? 'Initializing...' : '✉️ Dispatch Invoice'}
           </button>
         </div>
       </form>
