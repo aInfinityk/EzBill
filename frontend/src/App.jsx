@@ -52,9 +52,15 @@ function App() {
       {/* Main Content Area */}
       <main className="main-content">
         <div className="glass-panel" style={{ padding: '2rem', minHeight: '80vh' }}>
-          {activeTab === 'send' && <BillSender />}
-          {activeTab === 'split' && <PDFSplitter />}
-          {activeTab === 'settings' && <Settings />}
+          <div style={{ display: activeTab === 'send' ? 'block' : 'none' }}>
+            <BillSender />
+          </div>
+          <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
+            <PDFSplitter />
+          </div>
+          <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
+            <Settings />
+          </div>
         </div>
       </main>
 

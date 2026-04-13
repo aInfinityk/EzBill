@@ -21,6 +21,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from PyPDF2 import PdfReader, PdfWriter
 
+class OpenFolderRequest(BaseModel):
+    path: str
+
 # --- WebSocket Manager for Real-time Progress ---
 class ConnectionManager:
     def __init__(self):
@@ -186,6 +189,14 @@ async def split_pdf(files: List[UploadFile] = File(...)):
     archive_base = os.path.join(save_path, f"split_bills_{timestamp}")
     shutil.make_archive(base_name=archive_base, format="zip", root_dir=split_dir)
     return {"status": "success", "saved_path": archive_base + ".zip"}
+
+@app.post("/api/open-folder")
+def open_folder(req: OpenFolderRequest):
+    if not os.path.exists(req.path):
+        raise HTTPException(status_code=404, detail="File not found")
+    # /select, highlights the file in the folder
+    subprocess.Popen(f'explorer /select,"{os.path.normpath(req.path)}"')
+    return {"status": "success"}
 
 @app.post("/api/test-connection")
 async def test_connection(data: dict):
