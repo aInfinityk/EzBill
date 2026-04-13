@@ -57,7 +57,7 @@ export default function BillSender() {
     }
 
     setLoading(true);
-    setStatus('Sending Email...');
+    setStatus('📡 Sending request to backend...');
 
     const formData = new FormData();
     files.forEach(f => formData.append('files', f));
@@ -72,10 +72,14 @@ export default function BillSender() {
       const res = await fetch(`${API_BASE}/send-bill`, { method: 'POST', body: formData });
       const data = await res.json();
       
-      if (!res.ok) throw new Error(data.detail || "Failed to send bill.");
+      if (!res.ok) throw new Error(data.detail || "Failed to start task.");
 
-      setStatus('Success! Email sent.');
-      setFiles([]); // We clear files, but keep text data as requested
+      if (data.status === 'enqueued') {
+        setStatus('✅ Task started! Monitor progress in the bottom right.');
+        setFiles([]); // Clear files, but text inputs stay for bulk speed
+      } else {
+        setStatus('Success! Bill processed.');
+      }
     } catch (err) {
       console.error(err);
       setStatus(`Error: ${err.message}`);
@@ -91,11 +95,8 @@ export default function BillSender() {
       return;
     }
     const safePhone = phone.replace(/[^0-9]/g, '');
-    
-    // Find the selected sender to get their specific company name
     const selectedSender = settings?.senders?.find(s => s.id === senderId);
     const company = selectedSender?.company_name || "RAJANI & CO.";
-    
     const msg = `Dear ${receiverName}, your invoice from ${company} has been sent to your email.`;
     const url = `https://wa.me/${safePhone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
@@ -196,7 +197,6 @@ export default function BillSender() {
           </div>
         </div>
 
-        {/* Live Preview Panel */}
         {currentBillType && (
           <div className="preview-panel">
             <div className="preview-title">📧 Live Email Preview</div>
@@ -219,7 +219,7 @@ export default function BillSender() {
         <div className="mt-2" style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
           <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 Send WhatsApp</button>
           <button type="submit" className="primary-btn pulse" disabled={loading}>
-            {loading ? '🚀 Processing...' : '✉️ Send Mail'}
+            {loading ? '🚀 Initializing...' : '✉️ Send Mail'}
           </button>
         </div>
       </form>

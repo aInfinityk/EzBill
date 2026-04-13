@@ -4,22 +4,57 @@ import smtplib
 import shutil
 import glob
 import uuid
+import asyncio
 import subprocess
 from datetime import datetime
 from urllib.parse import quote
 from typing import List, Optional
+from contextlib import asynccontextmanager
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.application import MIMEApplication
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from PyPDF2 import PdfReader, PdfWriter
 
-app = FastAPI()
+# --- WebSocket Manager for Real-time Progress ---
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: List[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+
+    def disconnect(self, websocket: WebSocket):
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
+
+    async def broadcast(self, message: dict):
+        for connection in self.active_connections:
+            try:
+                await connection.send_json(message)
+            except:
+                pass 
+
+manager = ConnectionManager()
+main_loop = None
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Capture the main event loop for background thread communication
+    global main_loop
+    main_loop = asyncio.get_running_loop()
+    print(f"Task Engine Active. Broadcast Channel: {id(main_loop)}")
+    yield
+    # Shutdown logic if needed
+    pass
+
+app = FastAPI(lifespan=lifespan)
 
 # Enable CORS for local Vite dev server
 app.add_middleware(
@@ -29,6 +64,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- Helper Logic ---
+
+def get_smtp_host(email):
+    domain = email.split('@')[-1].lower()
+    return SMTP_SERVERS.get(domain, "smtp.gmail.com")
+
+def emit_status(task_id: str, progress: int, status: str):
+    """Safely multicasts progress to all connected frontend clients."""
+    if main_loop and manager.active_connections:
+        message = {"task_id": task_id, "progress": progress, "status": status}
+        asyncio.run_coroutine_threadsafe(manager.broadcast(message), main_loop)
+    else:
+        print(f"[Log: {task_id}] {progress}% - {status}")
+
+@app.websocket("/ws/tasks")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text() # KEEP-ALIVE
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
 
 # Constants & Paths
 SETTINGS_FILE = "settings.json"
@@ -51,22 +109,21 @@ SMTP_SERVERS = {
 # Default Configuration
 DEFAULT_SETTINGS = {
     "senders": [
-        {"id": "sender1", "email": "your.email@gmail.com", "app_password": "xxxx xxxx xxxx xxxx"},
-        {"id": "sender2", "email": "another.email@gmail.com", "app_password": "xxxx xxxx xxxx xxxx"}
+        {"id": "sender1", "email": "your.email@gmail.com", "app_password": "xxxx xxxx xxxx xxxx", "company_name": "RAJANI & CO."}
     ],
     "bill_types": [
         {
             "id": "Standard",
             "name": "Standard Invoice",
             "subject": "Invoice - {company}",
-            "body": "Dear {name},\n\nPlease find attached your invoice from {company}.\n\nKindly review and process the payment at your earliest convenience.\n\nThank you for your business.\n\nWarm regards,\n{company}"
+            "body": "Dear {name},\n\nPlease find attached your invoice from {company}."
         }
     ],
     "company_name": "RAJANI & CO.",
     "save_path": ""
 }
 
-# --- Helper Functions ---
+# --- Core Functions ---
 
 def load_settings():
     if not os.path.exists(SETTINGS_FILE):
@@ -81,7 +138,6 @@ def save_settings(settings_data):
         json.dump(settings_data, f, indent=4)
 
 async def save_upload_file(file: UploadFile, directory: str) -> str:
-    """Helper to safely save an uploaded file to a directory and return the path."""
     safe_filename = os.path.basename(file.filename.replace('\\', '/'))
     dest_path = os.path.join(directory, safe_filename)
     content = await file.read()
@@ -102,16 +158,11 @@ def update_settings(settings_data: dict):
 
 @app.post("/api/split-pdf")
 async def split_pdf(files: List[UploadFile] = File(...)):
-    """Splits multiple PDFs into separate page PDFs and saves them to the configured directory."""
     split_dir = os.path.join(TEMP_DIR, "split_output")
     os.makedirs(split_dir, exist_ok=True)
-    
-    # Clean previous splits
     for f in glob.glob(os.path.join(split_dir, "*.pdf")):
-        try:
-            os.remove(f)
-        except:
-            pass
+        try: os.remove(f)
+        except: pass
             
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
@@ -120,7 +171,6 @@ async def split_pdf(files: List[UploadFile] = File(...)):
         file_path = await save_upload_file(file, TEMP_DIR)
         reader = PdfReader(file_path)
         base_filename = os.path.splitext(os.path.basename(file_path))[0]
-        
         for i, page in enumerate(reader.pages):
             writer = PdfWriter()
             writer.add_page(page)
@@ -128,43 +178,85 @@ async def split_pdf(files: List[UploadFile] = File(...)):
             with open(out_path, "wb") as f:
                 writer.write(f)
             
-    # Prepare Output Path
     settings = load_settings()
     save_path = settings.get("save_path", "").strip()
-    
     if not save_path or not os.path.isdir(save_path):
         save_path = os.path.join(os.path.expanduser('~'), 'Downloads')
-        
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     archive_base = os.path.join(save_path, f"split_bills_{timestamp}")
-    
     shutil.make_archive(base_name=archive_base, format="zip", root_dir=split_dir)
-    zip_path = archive_base + ".zip"
-    
-    if not os.path.exists(zip_path) or os.path.getsize(zip_path) < 100:
-        raise HTTPException(status_code=500, detail="Generated ZIP file is empty or corrupted.")
-    
-    return {"status": "success", "saved_path": zip_path}
+    return {"status": "success", "saved_path": archive_base + ".zip"}
 
-class OpenFolderRequest(BaseModel):
-    path: str
+@app.post("/api/test-connection")
+async def test_connection(data: dict):
+    sender_id = data.get("sender_id")
+    settings = load_settings()
+    sender = next((s for s in settings["senders"] if s["id"] == sender_id), None)
+    if not sender: raise HTTPException(status_code=404, detail="Sender not found.")
+    try:
+        host = get_smtp_host(sender["email"])
+        with smtplib.SMTP(host, 587, timeout=10) as server:
+            server.starttls()
+            server.login(sender["email"], sender["app_password"])
+        return {"status": "success", "message": f"Verified: {host}"}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
-@app.post("/api/open-folder")
-def open_folder(req: OpenFolderRequest):
-    if not os.path.exists(req.path):
-        raise HTTPException(status_code=404, detail="File not found")
-    subprocess.Popen(f'explorer /select,"{req.path}"')
-    return {"status": "success"}
+# --- Background Task Implementation ---
 
-@app.get("/api/download/{filename}")
-def download_file(filename: str):
-    file_path = os.path.join(TEMP_DIR, filename)
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(path=file_path, filename=filename, media_type="application/zip")
+def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files):
+    try:
+        # Stage 1: Prep
+        emit_status(task_id, 10, "Preparing attachments...")
+        msg = MIMEMultipart()
+        msg["From"] = f"{company_name} <{sender['email']}>"
+        msg["To"] = receiver_email
+        if cc_email: msg["Cc"] = cc_email
+        msg["Subject"] = bill_type["subject"].format(company=company_name, name=receiver_name)
+        body = bill_type["body"].format(company=company_name, name=receiver_name)
+        msg.attach(MIMEText(body, "plain"))
+        
+        for file_path in temp_files:
+            filename = os.path.basename(file_path)
+            with open(file_path, "rb") as f:
+                part = MIMEApplication(f.read(), Name=filename)
+                part['Content-Disposition'] = f'attachment; filename="{filename}"'
+                msg.attach(part)
+        
+        # Stage 2: Connect
+        emit_status(task_id, 30, "Contacting SMTP server...")
+        host = get_smtp_host(sender["email"])
+        
+        with smtplib.SMTP(host, 587, timeout=30) as server:
+            server.starttls()
+            
+            # Stage 3: Auth
+            emit_status(task_id, 60, "Authenticating...")
+            server.login(sender["email"], sender["app_password"].replace(" ", ""))
+            
+            # Stage 4: Deliver
+            emit_status(task_id, 80, "Delivering message...")
+            recipients = [receiver_email]
+            if cc_email: recipients.extend([c.strip() for c in cc_email.split(",")])
+            server.sendmail(sender["email"], recipients, msg.as_string())
+            
+        # Stage 5: Success
+        emit_status(task_id, 100, "Success!")
+        
+    except Exception as e:
+        emit_status(task_id, -1, f"Error: {str(e)}")
+    finally:
+        # Clean isolation folder
+        for f in temp_files:
+            try: os.remove(f)
+            except: pass
+        if temp_files:
+            try: os.rmdir(os.path.dirname(temp_files[0]))
+            except: pass
 
 @app.post("/api/send-bill")
 async def send_bill(
+    background_tasks: BackgroundTasks,
     sender_id: str = Form(...),
     receiver_email: str = Form(...),
     receiver_name: str = Form(...),
@@ -175,62 +267,27 @@ async def send_bill(
 ):
     settings = load_settings()
     sender = next((s for s in settings["senders"] if s["id"] == sender_id), None)
-    if not sender:
-        raise HTTPException(status_code=400, detail="Sender account not found.")
-        
+    if not sender: raise HTTPException(status_code=400, detail="Sender not found.")
     bill_type = next((b for b in settings["bill_types"] if b["id"] == bill_type_id), None)
-    if not bill_type:
-        raise HTTPException(status_code=400, detail="Bill template not found.")
-        
-    company_name = sender.get("company_name", "RAJANI & CO.")
-        
-    # Prepare Email
-    msg = MIMEMultipart()
-    msg["From"] = f"{company_name} <{sender['email']}>"
-    msg["To"] = receiver_email
-    if cc_email:
-        msg["Cc"] = cc_email
-    msg["Subject"] = bill_type["subject"].format(company=company_name, name=receiver_name)
+    if not bill_type: raise HTTPException(status_code=400, detail="Template not found.")
     
-    body = bill_type["body"].format(company=company_name, name=receiver_name)
-    msg.attach(MIMEText(body, "plain"))
+    company_name = sender.get("company_name", settings.get("company_name", "RAJANI & CO."))
+    task_id = str(uuid.uuid4())
     
-    for file in files:
-        file_path = await save_upload_file(file, TEMP_DIR)
-        with open(file_path, "rb") as f:
-            attachment = MIMEApplication(f.read(), _subtype="pdf")
-            attachment.add_header("Content-Disposition", "attachment", filename=os.path.basename(file_path))
-            msg.attach(attachment)
-        
-    # Send Email
-    email_domain = sender["email"].split('@')[-1].lower()
-    smtp_host = SMTP_SERVERS.get(email_domain, "smtp.gmail.com")
-        
-    try:
-        with smtplib.SMTP(smtp_host, 587) as server:
-            server.starttls()
-            server.login(sender["email"], sender["app_password"].replace(" ", ""))
-            
-            recipients = [receiver_email]
-            if cc_email:
-                recipients.extend([c.strip() for c in cc_email.split(',')])
-                
-            server.send_message(msg, to_addrs=recipients)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Email sending failed: {str(e)}")
-
-    # Prepare return data for whatsapp
-    whatsapp_url = ""
-    if phone:
-        whatsapp_msg = f"Dear {receiver_name}, your invoice from {company_name} has been sent to your email."
-        phone_clean = phone.replace(" ", "").replace("-", "").replace("+", "")
-        whatsapp_url = f"https://wa.me/{phone_clean}?text={quote(whatsapp_msg)}"
-
-    return {
-        "status": "success", 
-        "message": "Bill processed successfully.",
-        "whatsapp_url": whatsapp_url
-    }
+    # Isolate files for the background task
+    temp_files = []
+    task_temp_dir = os.path.join(TEMP_DIR, task_id)
+    os.makedirs(task_temp_dir, exist_ok=True)
+    
+    for f in files:
+        temp_path = os.path.join(task_temp_dir, f.filename)
+        with open(temp_path, "wb") as buffer:
+            shutil.copyfileobj(f.file, buffer)
+        temp_files.append(temp_path)
+    
+    background_tasks.add_task(send_bill_task, task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files)
+    
+    return {"status": "enqueued", "task_id": task_id}
 
 # --- Frontend Serving ---
 frontend_dist = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
