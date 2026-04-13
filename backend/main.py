@@ -182,7 +182,7 @@ async def send_bill(
     if not bill_type:
         raise HTTPException(status_code=400, detail="Bill template not found.")
         
-    company_name = settings.get("company_name", "RAJANI & CO.")
+    company_name = sender.get("company_name", "RAJANI & CO.")
         
     # Prepare Email
     msg = MIMEMultipart()

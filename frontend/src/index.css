@@ -312,6 +312,60 @@ select option {
   color: #f87171;
 }
 
+/* Preview Panel */
+.preview-panel {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin-top: 2rem;
+  animation: fadeIn 0.5s ease backwards;
+}
+
+.preview-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.preview-meta {
+  border-bottom: 1px solid var(--glass-border);
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.preview-meta-row {
+  display: flex;
+  font-size: 0.9375rem;
+}
+
+.preview-label {
+  width: 80px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.preview-value {
+  color: var(--text-light);
+  font-weight: 500;
+}
+
+.preview-content {
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--text-light);
+  white-space: pre-wrap;
+  min-height: 100px;
+}
+
 /* Animations */
 @keyframes fadeInDown {
   from { opacity: 0; transform: translateY(-20px); }

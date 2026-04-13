@@ -91,19 +91,34 @@ export default function BillSender() {
       return;
     }
     const safePhone = phone.replace(/[^0-9]/g, '');
-    const company = settings?.company_name || "RAJANI & CO.";
+    
+    // Find the selected sender to get their specific company name
+    const selectedSender = settings?.senders?.find(s => s.id === senderId);
+    const company = selectedSender?.company_name || "RAJANI & CO.";
+    
     const msg = `Dear ${receiverName}, your invoice from ${company} has been sent to your email.`;
     const url = `https://wa.me/${safePhone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
   };
 
+  const interpolate = (text) => {
+    if (!text || !settings) return text;
+    const selectedSender = settings.senders.find(s => s.id === senderId);
+    const company = selectedSender?.company_name || "RAJANI & CO.";
+    return text.replaceAll('{company}', company).replaceAll('{name}', receiverName || '[Name]');
+  };
+
   if (!settings) return <div className="text-muted animate-fade-in">Loading...</div>;
+
+  const currentSender = settings?.senders?.find(s => s.id === senderId);
+  const currentCompany = currentSender?.company_name || "Tally Sender";
+  const currentBillType = settings?.bill_types?.find(b => b.id === billTypeId);
 
   return (
     <div className="animate-fade-in">
       <div className="page-header">
-        <h1 className="page-title">Send Bill</h1>
-        <p className="page-subtitle">Configure the email and upload the invoice PDF.</p>
+        <h1 className="page-title">Send Bill - <span style={{ color: 'var(--primary)' }}>{currentCompany}</span></h1>
+        <p className="page-subtitle">Configure the email and upload the invoice PDF as <strong>{currentCompany}</strong>.</p>
       </div>
 
       <div 
@@ -142,7 +157,11 @@ export default function BillSender() {
             <div className="form-group">
               <label>Sender Account</label>
               <select value={senderId} onChange={e => setSenderId(e.target.value)} required>
-                {settings.senders.map(s => <option key={s.id} value={s.id}>{s.email}</option>)}
+                {settings.senders.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.company_name ? `${s.company_name} (${s.email})` : s.email}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -176,6 +195,26 @@ export default function BillSender() {
             </div>
           </div>
         </div>
+
+        {/* Live Preview Panel */}
+        {currentBillType && (
+          <div className="preview-panel">
+            <div className="preview-title">📧 Live Email Preview</div>
+            <div className="preview-meta">
+              <div className="preview-meta-row">
+                <span className="preview-label">From:</span>
+                <span className="preview-value">{currentCompany} &lt;{currentSender?.email}&gt;</span>
+              </div>
+              <div className="preview-meta-row">
+                <span className="preview-label">Subject:</span>
+                <span className="preview-value">{interpolate(currentBillType.subject)}</span>
+              </div>
+            </div>
+            <div className="preview-content">
+              {interpolate(currentBillType.body)}
+            </div>
+          </div>
+        )}
 
         <div className="mt-2" style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
           <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 Send WhatsApp</button>

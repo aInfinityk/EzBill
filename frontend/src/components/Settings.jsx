@@ -72,16 +72,7 @@ export default function Settings() {
         </div>
       )}
 
-      {/* Global Settings */}
       <h3 className="mb-2">Global Settings</h3>
-      <div className="form-group">
-        <label>Company Name</label>
-        <input 
-          type="text" 
-          value={settings.company_name} 
-          onChange={(e) => setSettings({...settings, company_name: e.target.value})}
-        />
-      </div>
       <div className="form-group mt-2">
         <label>PDF Output Save Path (Default is Downloads)</label>
         <input 
@@ -98,13 +89,17 @@ export default function Settings() {
       {/* Senders */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <h3>Sender Accounts</h3>
-        <button className="secondary-btn" onClick={() => addNode('senders', { email: '', app_password: '' })}>+ Add Account</button>
+        <button className="secondary-btn" onClick={() => addNode('senders', { email: '', app_password: '', company_name: '' })}>+ Add Account</button>
       </div>
       <div className="grid-2">
         {settings.senders.map((sender, index) => (
           <div key={sender.id} className="glass-panel" style={{ padding: '1.5rem', position: 'relative' }}>
             <button className="icon-btn" style={{ position: 'absolute', top: '1rem', right: '1rem' }} onClick={() => removeNode('senders', index)}>❌</button>
             <h4 className="mb-2">Account {index + 1}</h4>
+            <div className="form-group">
+              <label>Company Display Name</label>
+              <input type="text" value={sender.company_name || ""} placeholder="Ex. Rajani & Co." onChange={(e) => updateNestedSetting('senders', index, 'company_name', e.target.value)} />
+            </div>
             <div className="form-group">
               <label>Email Address</label>
               <input type="email" value={sender.email} onChange={(e) => updateNestedSetting('senders', index, 'email', e.target.value)} />
