@@ -2,6 +2,7 @@ import { useState } from 'react';
 import BillSender from './components/BillSender';
 import PDFSplitter from './components/PDFSplitter';
 import Settings from './components/Settings';
+import TaskMonitor from './components/TaskMonitor';
 
 function App() {
   const [activeTab, setActiveTab] = useState('send'); // 'send', 'split', 'settings'
@@ -44,6 +45,8 @@ function App() {
           {activeTab === 'settings' && <Settings />}
         </div>
       </main>
+
+      <TaskMonitor />
     </div>
   );
 }

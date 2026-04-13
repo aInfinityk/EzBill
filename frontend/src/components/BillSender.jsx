@@ -72,10 +72,15 @@ export default function BillSender() {
       const res = await fetch(`${API_BASE}/send-bill`, { method: 'POST', body: formData });
       const data = await res.json();
       
-      if (!res.ok) throw new Error(data.detail || "Failed to send bill.");
+      if (!res.ok) throw new Error(data.detail || "Failed to start task.");
 
-      setStatus('Success! Email sent.');
-      setFiles([]); // We clear files, but keep text data as requested
+      if (data.status === 'enqueued') {
+        setStatus('Task started in background. Monitor progress in the bottom right.');
+        setFiles([]); // Clear files for next bill
+      } else {
+        setStatus('Success! Email sent.');
+        setFiles([]);
+      }
     } catch (err) {
       console.error(err);
       setStatus(`Error: ${err.message}`);

@@ -20,22 +20,38 @@ export default function Settings() {
       });
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaveStatus('Saving...');
     try {
-      setSaveStatus('Saving...');
-      const res = await fetch(`${API_BASE}/settings`, {
+      const resp = await fetch(`${API_BASE}/settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings)
       });
-      const data = await res.json();
-      if(data.status === 'success') {
-        setSaveStatus('Success! Settings saved.');
-        setTimeout(() => setSaveStatus(null), 3000);
-      }
-    } catch(err) {
-      setSaveStatus('Error: Failed to save.');
+      if (!resp.ok) throw new Error('Failed to save settings');
+      setSaveStatus('Settings saved successfully! ✅');
+      setTimeout(() => setSaveStatus(''), 3000);
+    } catch (err) {
+      setSaveStatus(`Error: ${err.message} ❌`);
     }
+  };
+
+  const handleTestConnection = async (senderId) => {
+    setSaveStatus('Testing connection... ⏳');
+    try {
+      const resp = await fetch(`${API_BASE}/test-connection`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sender_id: senderId })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || 'Connection failed');
+      setSaveStatus(`Success: ${data.message} ✅`);
+    } catch (err) {
+      setSaveStatus(`Connection Error: ${err.message} ❌`);
+    }
+    setTimeout(() => setSaveStatus(''), 5000);
   };
 
   const updateNestedSetting = (category, index, field, value) => {
@@ -107,6 +123,16 @@ export default function Settings() {
             <div className="form-group">
               <label>App Password</label>
               <input type="password" value={sender.app_password} onChange={(e) => updateNestedSetting('senders', index, 'app_password', e.target.value)} />
+            </div>
+            <div className="mt-2">
+              <button 
+                type="button" 
+                className="secondary-btn" 
+                style={{ fontSize: '0.75rem', padding: '0.4rem 0.8rem' }}
+                onClick={() => handleTestConnection(sender.id)}
+              >
+                🔌 Test Connection
+              </button>
             </div>
           </div>
         ))}
