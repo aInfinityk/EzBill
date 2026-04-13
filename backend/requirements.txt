@@ -3,3 +3,4 @@ uvicorn
 PyPDF2
 python-multipart
 pydantic
+websockets
