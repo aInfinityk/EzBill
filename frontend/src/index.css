@@ -429,30 +429,7 @@ select option {
   animation: fadeIn 0.4s ease backwards;
 }
 
-/* Messages */
-.alert-success {
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.3);
-  color: #34d399;
-  padding: 1rem;
-  border-radius: 8px;
-  margin-bottom: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 
-.alert-error {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #f87171;
-  padding: 1rem;
-  border-radius: 8px;
-  margin-bottom: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 
 /* Grid Layouts */
 .grid-2 {
@@ -463,6 +440,7 @@ select option {
 
 .mt-2 { margin-top: 1rem; }
 .mb-2 { margin-bottom: 1rem; }
+.mb-1 { margin-bottom: 0.5rem; }
 
 /* --- Task Monitor & Progress Bar Restoration --- */
 .task-monitor-container {
@@ -539,14 +517,14 @@ select option {
   to { transform: translateX(0); opacity: 1; }
 }
 
-@keyframes pulse-glow {
+@keyframes barPulse {
   0% { opacity: 1; }
   50% { opacity: 0.6; }
   100% { opacity: 1; }
 }
 
 .animate-pulse {
-  animation: pulse-glow 1.5s infinite ease-in-out;
+  animation: barPulse 1.5s infinite ease-in-out;
 }
 
 /* --- Floating Status Toast --- */

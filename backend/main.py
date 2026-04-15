@@ -7,7 +7,6 @@ import uuid
 import asyncio
 import subprocess
 from datetime import datetime
-from urllib.parse import quote
 from typing import List, Optional
 from contextlib import asynccontextmanager
 from email.mime.multipart import MIMEMultipart
@@ -17,7 +16,7 @@ from email.mime.application import MIMEApplication
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+
 from pydantic import BaseModel
 from PyPDF2 import PdfReader, PdfWriter
 
@@ -114,7 +113,7 @@ DEFAULT_SETTINGS = {
     "senders": [
         {"id": "sender1", "email": "your.email@gmail.com", "app_password": "xxxx xxxx xxxx xxxx", "company_name": "RAJANI & CO."}
     ],
-    "bill_types": [
+    "master_bill_types": [
         {
             "id": "Standard",
             "name": "Standard Invoice",
@@ -208,7 +207,7 @@ async def test_connection(data: dict):
         host = get_smtp_host(sender["email"])
         with smtplib.SMTP(host, 587, timeout=10) as server:
             server.starttls()
-            server.login(sender["email"], sender["app_password"])
+            server.login(sender["email"], sender["app_password"].replace(" ", ""))
         return {"status": "success", "message": f"Verified: {host}"}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

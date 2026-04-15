@@ -11,7 +11,7 @@ IF NOT EXIST "backend\venv" (
 
 call backend\venv\Scripts\activate
 echo Installing Python dependencies...
-pip install -r backend\requirements.txt
+pip install -q -r backend\requirements.txt
 
 echo Checking Frontend dependencies...
 IF NOT EXIST "frontend\node_modules" (

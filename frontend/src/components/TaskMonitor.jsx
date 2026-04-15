@@ -30,7 +30,7 @@ export default function TaskMonitor() {
             newTasks[task_id] = { 
               progress, 
               status, 
-              date: Date.now(),
+              date: prev[task_id]?.date || Date.now(),
               lastUpdate: Date.now() 
             };
             
