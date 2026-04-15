@@ -12,6 +12,9 @@ export default function BillSender({ settings, onStatus }) {
   const [phone, setPhone] = useState('');
   
   const [loading, setLoading] = useState(false);
+  const [isManualEdit, setIsManualEdit] = useState(false);
+  const [manualSubject, setManualSubject] = useState('');
+  const [manualBody, setManualBody] = useState('');
   const fileInputRef = useRef(null);
 
   // Initialize form when settings load or change
@@ -77,6 +80,10 @@ export default function BillSender({ settings, onStatus }) {
     formData.append('cc_email', ccEmail);
     formData.append('bill_type_id', billTypeId);
     formData.append('phone', phone);
+    if (isManualEdit) {
+      formData.append('subject', manualSubject);
+      formData.append('body', manualBody);
+    }
 
     try {
       const res = await fetch('/api/send-bill', { method: 'POST', body: formData });
@@ -116,6 +123,18 @@ export default function BillSender({ settings, onStatus }) {
     const selectedSender = settings.senders.find(s => s.id === senderId);
     const company = selectedSender?.company_name || "RAJANI & CO.";
     return text.replaceAll('{company}', company).replaceAll('{name}', receiverName || '[Name]');
+  };
+
+  const toggleManualEdit = () => {
+    setManualSubject(interpolate(currentBillType.subject));
+    setManualBody(interpolate(currentBillType.body));
+    setIsManualEdit(true);
+  };
+
+  const resetManualEdit = () => {
+    setIsManualEdit(false);
+    setManualSubject('');
+    setManualBody('');
   };
 
   if (!settings) return <div className="text-muted animate-fade-in">Establishing secure connection...</div>;
@@ -209,19 +228,60 @@ export default function BillSender({ settings, onStatus }) {
 
         {currentBillType && (
           <div className="preview-panel">
-            <div className="preview-title">📧 Live Document Preview</div>
+            <div className="preview-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>📧 Live Document Preview</span>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                {!isManualEdit ? (
+                  <button 
+                    type="button" 
+                    className="secondary-btn"
+                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} 
+                    onClick={toggleManualEdit}
+                  >
+                    📝 Customize Email
+                  </button>
+                ) : (
+                  <button 
+                    type="button" 
+                    className="secondary-btn"
+                    style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', borderColor: '#ef4444', color: '#f87171' }} 
+                    onClick={resetManualEdit}
+                  >
+                    🔄 Revert to Template
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="preview-meta">
               <div className="preview-meta-row">
                 <span className="preview-label">From:</span>
                 <span className="preview-value">{currentCompany} &lt;{currentSender?.email}&gt;</span>
               </div>
-              <div className="preview-meta-row">
+              <div className="preview-meta-row" style={{ alignItems: 'center' }}>
                 <span className="preview-label">Subject:</span>
-                <span className="preview-value">{interpolate(currentBillType.subject)}</span>
+                {isManualEdit ? (
+                  <input 
+                    type="text" 
+                    className="preview-value" 
+                    style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--glass-border)', borderRadius: '4px', width: '100%', padding: '2px 5px', color: 'var(--text-light)' }}
+                    value={manualSubject}
+                    onChange={(e) => setManualSubject(e.target.value)}
+                  />
+                ) : (
+                  <span className="preview-value">{interpolate(currentBillType.subject)}</span>
+                )}
               </div>
             </div>
             <div className="preview-content">
-              {interpolate(currentBillType.body)}
+              {isManualEdit ? (
+                <textarea 
+                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--glass-border)', borderRadius: '4px', width: '100%', padding: '5px', color: 'var(--text-light)', minHeight: '150px', fontFamily: 'inherit', fontSize: 'inherit' }}
+                  value={manualBody}
+                  onChange={(e) => setManualBody(e.target.value)}
+                />
+              ) : (
+                interpolate(currentBillType.body)
+              )}
             </div>
           </div>
         )}

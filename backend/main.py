@@ -213,9 +213,7 @@ async def test_connection(data: dict):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# --- Background Task Implementation ---
-
-def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files):
+def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, custom_subject=None, custom_body=None):
     try:
         # Stage 1: Prep
         emit_status(task_id, 10, "Preparing attachments...")
@@ -223,9 +221,13 @@ def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bil
         msg["From"] = f"{company_name} <{sender['email']}>"
         msg["To"] = receiver_email
         if cc_email: msg["Cc"] = cc_email
-        msg["Subject"] = bill_type["subject"].format(company=company_name, name=receiver_name)
-        body = bill_type["body"].format(company=company_name, name=receiver_name)
-        msg.attach(MIMEText(body, "plain"))
+        
+        # Priority: Override > Template
+        final_subject = custom_subject or bill_type["subject"].format(company=company_name, name=receiver_name)
+        final_body = custom_body or bill_type["body"].format(company=company_name, name=receiver_name)
+        
+        msg["Subject"] = final_subject
+        msg.attach(MIMEText(final_body, "plain"))
         
         for file_path in temp_files:
             filename = os.path.basename(file_path)
@@ -274,12 +276,15 @@ async def send_bill(
     cc_email: str = Form(""),
     bill_type_id: str = Form(...),
     phone: str = Form(""),
+    subject: Optional[str] = Form(None),
+    body: Optional[str] = Form(None),
     files: List[UploadFile] = File(...)
 ):
     settings = load_settings()
     sender = next((s for s in settings["senders"] if s["id"] == sender_id), None)
     if not sender: raise HTTPException(status_code=400, detail="Sender not found.")
-    bill_type = next((b for b in settings["bill_types"] if b["id"] == bill_type_id), None)
+    all_templates = settings.get("master_bill_types", settings.get("bill_types", []))
+    bill_type = next((b for b in all_templates if b["id"] == bill_type_id), None)
     if not bill_type: raise HTTPException(status_code=400, detail="Template not found.")
     
     company_name = sender.get("company_name", settings.get("company_name", "RAJANI & CO."))
@@ -296,7 +301,7 @@ async def send_bill(
             shutil.copyfileobj(f.file, buffer)
         temp_files.append(temp_path)
     
-    background_tasks.add_task(send_bill_task, task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files)
+    background_tasks.add_task(send_bill_task, task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, subject, body)
     
     return {"status": "enqueued", "task_id": task_id}
 

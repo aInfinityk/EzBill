@@ -57,7 +57,7 @@ function App() {
             onClick={() => setActiveTab('send')}
           >
             <span>✉️</span>
-            <span>Send Bills</span>
+            <span className="nav-label">Send Bills</span>
           </button>
           
           <button 
@@ -65,7 +65,7 @@ function App() {
             onClick={() => setActiveTab('split')}
           >
             <span>📄</span>
-            <span>Split PDF</span>
+            <span className="nav-label">Split PDF</span>
           </button>
           
           <button 
@@ -73,7 +73,7 @@ function App() {
             onClick={() => setActiveTab('settings')}
           >
             <span>⚙️</span>
-            <span>Settings</span>
+            <span className="nav-label">Settings</span>
           </button>
         </nav>
       </aside>

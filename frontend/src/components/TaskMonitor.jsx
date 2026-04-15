@@ -70,6 +70,14 @@ export default function TaskMonitor() {
     };
   }, []);
 
+  const dismissTask = (id) => {
+    setTasks(prev => {
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+  };
+
   const taskList = Object.entries(tasks).sort((a, b) => b[1].date - a[1].date);
 
   if (taskList.length === 0) {
@@ -86,6 +94,14 @@ export default function TaskMonitor() {
 
         return (
           <div key={id} className={`task-card ${isError ? 'error' : ''} ${isSuccess ? 'success' : ''}`}>
+            <button 
+              className="icon-btn" 
+              style={{ position: 'absolute', top: '0.25rem', right: '0.25rem', fontSize: '0.6rem', padding: '0.2rem' }}
+              onClick={() => dismissTask(id)}
+              title="Dismiss"
+            >
+              ❌
+            </button>
             <div className="task-info">
               <span className="task-status">
                 {isError ? "Task Failed" : (isSuccess ? "Process Complete" : task.status)}
