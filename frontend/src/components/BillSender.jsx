@@ -58,6 +58,7 @@ export default function BillSender({ settings, onStatus }) {
 
   const handleFileChange = (e) => {
     if (e.target.files) addFiles(e.target.files);
+    e.target.value = null;
   };
   
   const removeFile = (idx) => setFiles(prev => prev.filter((_, i) => i !== idx));
@@ -159,21 +160,22 @@ export default function BillSender({ settings, onStatus }) {
         onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('active'); }}
         onDragLeave={(e) => { e.preventDefault(); e.currentTarget.classList.remove('active'); }}
         onDrop={handleDrop}
-        onClick={() => fileInputRef.current.click()}
       >
-        <div className="drop-icon">📤</div>
         {files.length > 0 ? (
           <div className="file-list" onClick={(e) => e.stopPropagation()}>
             <p className="mb-2 text-muted">{files.length} file(s) queued for dispatch:</p>
             {files.map((f, i) => (
               <div key={i} className="file-item">
                 <span className="file-info">📄 {f.name}</span>
-                <button type="button" className="icon-btn" onClick={() => removeFile(i)}>❌</button>
+                <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); removeFile(i); }}>❌</button>
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-muted">Drag & Drop PDF Invoices here, or click to browse</p>
+          <div onClick={() => fileInputRef.current.click()} style={{ width: '100%', height: '100%' }}>
+            <div className="drop-icon">📤</div>
+            <p className="text-muted">Drag & Drop PDF Invoices here, or click to browse</p>
+          </div>
         )}
       </div>
       <input type="file" accept="application/pdf" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} />
