@@ -4,6 +4,7 @@ import PDFSplitter from './components/PDFSplitter';
 import Settings from './components/Settings';
 import TaskMonitor from './components/TaskMonitor';
 import StatusToast from './components/StatusToast';
+import CustomerRegistry from './components/CustomerRegistry';
 
 const API_BASE = '/api';
 
@@ -57,9 +58,17 @@ function App() {
             onClick={() => setActiveTab('send')}
           >
             <span>✉️</span>
-            <span className="nav-label">Send Bills</span>
+            <span className="nav-label">Dispatch</span>
           </button>
           
+          <button 
+            className={`nav-btn ${activeTab === 'registry' ? 'active' : ''}`}
+            onClick={() => setActiveTab('registry')}
+          >
+            <span>📋</span>
+            <span className="nav-label">Registry</span>
+          </button>
+
           <button 
             className={`nav-btn ${activeTab === 'split' ? 'active' : ''}`}
             onClick={() => setActiveTab('split')}
@@ -81,7 +90,11 @@ function App() {
       <main className="main-content">
         {/* We use CSS display to keep tabs mounted and preserve their state */}
         <div style={{ display: activeTab === 'send' ? 'block' : 'none' }}>
-          <BillSender settings={settings} onStatus={triggerStatus} />
+          <BillSender settings={settings} onStatus={triggerStatus} isActive={activeTab === 'send'} />
+        </div>
+
+        <div style={{ display: activeTab === 'registry' ? 'block' : 'none' }}>
+          <CustomerRegistry settings={settings} onStatus={triggerStatus} isActive={activeTab === 'registry'} />
         </div>
         
         <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>

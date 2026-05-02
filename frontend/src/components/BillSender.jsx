@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 
-export default function BillSender({ settings, onStatus }) {
+const API_BASE = '/api';
+
+export default function BillSender({ settings, onStatus, isActive }) {
   const [files, setFiles] = useState([]);
   
   // Form state
@@ -17,11 +19,42 @@ export default function BillSender({ settings, onStatus }) {
   const [manualBody, setManualBody] = useState('');
   const fileInputRef = useRef(null);
 
+  // Registry + Autocomplete state
+  const [registry, setRegistry] = useState([]);
+  const [nameQuery, setNameQuery] = useState('');
+  const [emailQuery, setEmailQuery] = useState('');
+  const [showNameDropdown, setShowNameDropdown] = useState(false);
+  const [showEmailDropdown, setShowEmailDropdown] = useState(false);
+  const nameDropRef = useRef(null);
+  const emailDropRef = useRef(null);
+
+  // Auto-save dialog state
+  const [showSavePrompt, setShowSavePrompt] = useState(false);
+  const [pendingDispatch, setPendingDispatch] = useState(null);
+
+  // Fetch registry on mount and when tab becomes active
+  useEffect(() => {
+    if (isActive !== false) {
+      fetch(`${API_BASE}/registry`)
+        .then(res => res.json())
+        .then(data => setRegistry(Array.isArray(data) ? data : []))
+        .catch(() => {});
+    }
+  }, [isActive]);
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (nameDropRef.current && !nameDropRef.current.contains(e.target)) setShowNameDropdown(false);
+      if (emailDropRef.current && !emailDropRef.current.contains(e.target)) setShowEmailDropdown(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
   // Initialize form when settings load or change
   useEffect(() => {
     if (!settings) return;
-    
-    // Default to first sender if nothing selected
     if (!senderId && settings.senders?.length > 0) {
       const firstSender = settings.senders[0];
       setSenderId(firstSender.id);
@@ -36,7 +69,6 @@ export default function BillSender({ settings, onStatus }) {
     if (!settings || !senderId) return;
     const currentSender = settings.senders.find(s => s.id === senderId);
     if (currentSender?.assigned_template_ids?.length > 0) {
-      // If current billTypeId is not in the new sender's list, reset it
       if (!currentSender.assigned_template_ids.includes(billTypeId)) {
         setBillTypeId(currentSender.assigned_template_ids[0]);
       }
@@ -45,6 +77,39 @@ export default function BillSender({ settings, onStatus }) {
     }
   }, [senderId, settings, billTypeId]);
 
+  // --- Autocomplete helpers ---
+  const filteredByName = registry.filter(c =>
+    nameQuery.length > 0 && c.name.toLowerCase().includes(nameQuery.toLowerCase())
+  ).slice(0, 8);
+
+  const filteredByEmail = registry.filter(c =>
+    emailQuery.length > 0 && c.email && c.email.toLowerCase().includes(emailQuery.toLowerCase())
+  ).slice(0, 8);
+
+  const selectClient = (client) => {
+    setReceiverName(client.name);
+    setNameQuery(client.name);
+    setReceiverEmail(client.email || '');
+    setEmailQuery(client.email || '');
+    setCcEmail(client.cc || '');
+    setPhone(client.phone || '');
+    setShowNameDropdown(false);
+    setShowEmailDropdown(false);
+  };
+
+  const handleNameChange = (val) => {
+    setNameQuery(val);
+    setReceiverName(val);
+    setShowNameDropdown(val.length > 0);
+  };
+
+  const handleEmailChange = (val) => {
+    setEmailQuery(val);
+    setReceiverEmail(val);
+    setShowEmailDropdown(val.length > 0);
+  };
+
+  // --- File handling ---
   const addFiles = (newFiles) => {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
     if (pdfs.length > 0) setFiles(prev => [...prev, ...pdfs]);
@@ -63,13 +128,8 @@ export default function BillSender({ settings, onStatus }) {
   
   const removeFile = (idx) => setFiles(prev => prev.filter((_, i) => i !== idx));
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (files.length === 0) {
-      onStatus('Please select at least one PDF invoice.', 'error');
-      return;
-    }
-
+  // --- Dispatch logic ---
+  const performDispatch = async () => {
     setLoading(true);
     onStatus('Processing dispatch request...', 'loading');
 
@@ -103,6 +163,56 @@ export default function BillSender({ settings, onStatus }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (files.length === 0) {
+      onStatus('Please select at least one PDF invoice.', 'error');
+      return;
+    }
+
+    // Check if client exists in registry
+    const isKnown = registry.some(c =>
+      c.name.toLowerCase() === receiverName.trim().toLowerCase() &&
+      c.email.toLowerCase() === receiverEmail.trim().toLowerCase()
+    );
+
+    const shouldPrompt = settings?.prompt_save_unknown_clients !== false;
+
+    if (!isKnown && shouldPrompt && receiverName.trim() && receiverEmail.trim()) {
+      // Show custom confirmation dialog
+      setPendingDispatch(true);
+      setShowSavePrompt(true);
+    } else {
+      performDispatch();
+    }
+  };
+
+  const handleSaveAndDispatch = async () => {
+    // Save to registry, then dispatch
+    try {
+      await fetch(`${API_BASE}/registry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: receiverName.trim(), email: receiverEmail.trim(), cc: ccEmail.trim(), phone: phone.trim() })
+      });
+      // Refresh local registry
+      const res = await fetch(`${API_BASE}/registry`);
+      const data = await res.json();
+      setRegistry(Array.isArray(data) ? data : []);
+    } catch {
+      // Continue dispatch even if save fails
+    }
+    setShowSavePrompt(false);
+    setPendingDispatch(null);
+    performDispatch();
+  };
+
+  const handleSkipAndDispatch = () => {
+    setShowSavePrompt(false);
+    setPendingDispatch(null);
+    performDispatch();
   };
 
   const handleWhatsApp = (e) => {
@@ -194,14 +304,62 @@ export default function BillSender({ settings, onStatus }) {
               </select>
             </div>
 
-            <div className="form-group">
+            {/* Receiver Name — Autocomplete */}
+            <div className="form-group" ref={nameDropRef}>
               <label>Receiver Name</label>
-              <input type="text" value={receiverName} onChange={e => setReceiverName(e.target.value)} required placeholder="Ex. John Doe" />
+              <div className="autocomplete-wrapper">
+                <input
+                  type="text"
+                  value={nameQuery}
+                  onChange={e => handleNameChange(e.target.value)}
+                  onFocus={() => nameQuery.length > 0 && setShowNameDropdown(true)}
+                  required
+                  placeholder="Start typing to search registry..."
+                  autoComplete="off"
+                />
+                {showNameDropdown && filteredByName.length > 0 && (
+                  <div className="autocomplete-dropdown">
+                    {filteredByName.map(c => (
+                      <div key={c.id} className="autocomplete-item" onClick={() => selectClient(c)}>
+                        <span className="ac-avatar">{c.name.charAt(0).toUpperCase()}</span>
+                        <div className="ac-info">
+                          <span className="ac-name">{c.name}</span>
+                          <span className="ac-email">{c.email || 'No email'}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="form-group">
+            {/* Receiver Email — Autocomplete */}
+            <div className="form-group" ref={emailDropRef}>
               <label>Receiver Email</label>
-              <input type="email" value={receiverEmail} onChange={e => setReceiverEmail(e.target.value)} required placeholder="Ex. john@example.com" />
+              <div className="autocomplete-wrapper">
+                <input
+                  type="email"
+                  value={emailQuery}
+                  onChange={e => handleEmailChange(e.target.value)}
+                  onFocus={() => emailQuery.length > 0 && setShowEmailDropdown(true)}
+                  required
+                  placeholder="Start typing to search registry..."
+                  autoComplete="off"
+                />
+                {showEmailDropdown && filteredByEmail.length > 0 && (
+                  <div className="autocomplete-dropdown">
+                    {filteredByEmail.map(c => (
+                      <div key={c.id} className="autocomplete-item" onClick={() => selectClient(c)}>
+                        <span className="ac-avatar">{c.name.charAt(0).toUpperCase()}</span>
+                        <div className="ac-info">
+                          <span className="ac-name">{c.email}</span>
+                          <span className="ac-email">{c.name}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="form-group">
@@ -295,6 +453,24 @@ export default function BillSender({ settings, onStatus }) {
           </button>
         </div>
       </form>
+
+      {/* Auto-Save Confirmation Dialog */}
+      {showSavePrompt && (
+        <div className="modal-overlay" onClick={handleSkipAndDispatch}>
+          <div className="confirm-dialog glass-panel animate-fade-in" onClick={e => e.stopPropagation()}>
+            <div className="confirm-icon">📋</div>
+            <h3>New Client Detected</h3>
+            <p className="text-muted" style={{ margin: '0.75rem 0 1.5rem', lineHeight: 1.6 }}>
+              <strong style={{ color: 'var(--text-light)' }}>{receiverName}</strong> ({receiverEmail}) is not in your Registry.
+              <br />Would you like to save them for future dispatches?
+            </p>
+            <div className="confirm-actions">
+              <button className="secondary-btn" onClick={handleSkipAndDispatch}>Skip & Send</button>
+              <button className="primary-btn" style={{ width: 'auto' }} onClick={handleSaveAndDispatch}>Save & Send</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

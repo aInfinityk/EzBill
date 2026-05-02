@@ -13,7 +13,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.application import MIMEApplication
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks, WebSocket, WebSocketDisconnect, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -92,6 +92,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 # Constants & Paths
 SETTINGS_FILE = "settings.json"
+REGISTRY_FILE = "registry.json"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMP_DIR = os.path.join(BASE_DIR, "temp")
 
@@ -122,7 +123,8 @@ DEFAULT_SETTINGS = {
         }
     ],
     "company_name": "RAJANI & CO.",
-    "save_path": ""
+    "save_path": "",
+    "prompt_save_unknown_clients": True
 }
 
 # --- Core Functions ---
@@ -147,6 +149,18 @@ async def save_upload_file(file: UploadFile, directory: str) -> str:
         f.write(content)
     return dest_path
 
+def load_registry():
+    if not os.path.exists(REGISTRY_FILE):
+        with open(REGISTRY_FILE, "w") as f:
+            json.dump([], f)
+        return []
+    with open(REGISTRY_FILE, "r") as f:
+        return json.load(f)
+
+def save_registry(data):
+    with open(REGISTRY_FILE, "w") as f:
+        json.dump(data, f, indent=4)
+
 # --- API Endpoints ---
 
 @app.get("/api/settings")
@@ -157,6 +171,56 @@ def get_settings():
 def update_settings(settings_data: dict):
     save_settings(settings_data)
     return {"status": "success", "message": "Settings updated."}
+
+# --- Registry CRUD ---
+
+@app.get("/api/registry")
+def get_registry():
+    return load_registry()
+
+@app.post("/api/registry")
+def add_client(data = Body(...)):
+    """Accepts a single client dict or an array of dicts for batch seeding."""
+    registry = load_registry()
+    entries = data if isinstance(data, list) else [data]
+    added = []
+    for entry in entries:
+        client = {
+            "id": str(uuid.uuid4())[:8],
+            "name": entry.get("name", "").strip(),
+            "email": entry.get("email", "").strip(),
+            "cc": entry.get("cc", "").strip(),
+            "phone": entry.get("phone", "").strip(),
+            "added_at": datetime.now().isoformat()
+        }
+        if not client["name"]:
+            continue
+        registry.append(client)
+        added.append(client)
+    save_registry(registry)
+    return {"status": "success", "added": len(added), "data": added}
+
+@app.put("/api/registry/{client_id}")
+def update_client(client_id: str, data: dict):
+    registry = load_registry()
+    for client in registry:
+        if client["id"] == client_id:
+            client["name"] = data.get("name", client["name"]).strip()
+            client["email"] = data.get("email", client["email"]).strip()
+            client["cc"] = data.get("cc", client.get("cc", "")).strip()
+            client["phone"] = data.get("phone", client["phone"]).strip()
+            save_registry(registry)
+            return {"status": "success", "data": client}
+    raise HTTPException(status_code=404, detail="Client not found.")
+
+@app.delete("/api/registry/{client_id}")
+def delete_client(client_id: str):
+    registry = load_registry()
+    new_registry = [c for c in registry if c["id"] != client_id]
+    if len(new_registry) == len(registry):
+        raise HTTPException(status_code=404, detail="Client not found.")
+    save_registry(new_registry)
+    return {"status": "success"}
 
 @app.post("/api/split-pdf")
 async def split_pdf(files: List[UploadFile] = File(...)):

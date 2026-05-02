@@ -266,6 +266,25 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                 <label>Primary Business Identity</label>
                 <input type="text" value={draft.company_name || ''} onChange={(e) => setDraft({...draft, company_name: e.target.value})} />
               </div>
+
+              <div style={{ marginTop: '2rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1.5rem' }}>
+                <h4 style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>Dispatch Preferences</h4>
+                
+                <div className="toggle-row">
+                  <div>
+                    <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>Prompt to save unknown clients</p>
+                    <p className="text-muted" style={{ fontSize: '0.8rem' }}>When dispatching to a client not in the Registry, ask if you'd like to save them.</p>
+                  </div>
+                  <label className="toggle-switch">
+                    <input 
+                      type="checkbox" 
+                      checked={draft.prompt_save_unknown_clients !== false}
+                      onChange={(e) => setDraft({...draft, prompt_save_unknown_clients: e.target.checked})}
+                    />
+                    <span className="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
             </div>
           )}
 
