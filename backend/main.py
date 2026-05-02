@@ -4,6 +4,7 @@ import smtplib
 import shutil
 import glob
 import uuid
+import time
 import asyncio
 import subprocess
 from datetime import datetime
@@ -19,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel
 from PyPDF2 import PdfReader, PdfWriter
+
+import database
 
 class OpenFolderRequest(BaseModel):
     path: str
@@ -48,13 +51,14 @@ main_loop = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Capture the main event loop for background thread communication
+    # Startup: Capture the main event loop and initialize database
     global main_loop
     main_loop = asyncio.get_running_loop()
+    database.init_db()
     print(f"Task Engine Active. Broadcast Channel: {id(main_loop)}")
     yield
-    # Shutdown logic if needed
-    pass
+    # Shutdown: Close SMTP connection pool
+    smtp_pool.close_all()
 
 app = FastAPI(lifespan=lifespan)
 
@@ -91,8 +95,6 @@ async def websocket_endpoint(websocket: WebSocket):
         manager.disconnect(websocket)
 
 # Constants & Paths
-SETTINGS_FILE = "settings.json"
-REGISTRY_FILE = "registry.json"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMP_DIR = os.path.join(BASE_DIR, "temp")
 
@@ -109,37 +111,93 @@ SMTP_SERVERS = {
     "office365.com": "smtp.office365.com"
 }
 
-# Default Configuration
-DEFAULT_SETTINGS = {
-    "senders": [
-        {"id": "sender1", "email": "your.email@gmail.com", "app_password": "xxxx xxxx xxxx xxxx", "company_name": "RAJANI & CO."}
-    ],
-    "master_bill_types": [
-        {
-            "id": "Standard",
-            "name": "Standard Invoice",
-            "subject": "Invoice - {company}",
-            "body": "Dear {name},\n\nPlease find attached your invoice from {company}."
-        }
-    ],
-    "company_name": "RAJANI & CO.",
-    "save_path": "",
-    "prompt_save_unknown_clients": True
-}
+
+# ============================================================
+#  SMTP CONNECTION POOL MANAGER
+# ============================================================
+
+class SMTPPoolManager:
+    """Manages persistent SMTP connections with health checks and auto-recycling."""
+
+    def __init__(self, max_emails_per_conn=50, idle_timeout=300):
+        self.pools = {}           # key: sender_email, value: {conn, msg_count, last_used}
+        self.max_emails = max_emails_per_conn
+        self.idle_timeout = idle_timeout  # 5 minutes
+
+    def get_connection(self, sender_email: str, app_password: str):
+        """Returns a healthy, authenticated SMTP connection."""
+        entry = self.pools.get(sender_email)
+
+        if entry:
+            conn = entry["conn"]
+            # Check idle timeout
+            if (time.time() - entry["last_used"]) > self.idle_timeout:
+                print(f"[SMTP Pool] Recycling stale connection for {sender_email} (idle timeout)")
+                self._close_entry(sender_email)
+                entry = None
+            # Check message count
+            elif entry["msg_count"] >= self.max_emails:
+                print(f"[SMTP Pool] Recycling connection for {sender_email} (max messages reached)")
+                self._close_entry(sender_email)
+                entry = None
+            else:
+                # Health check with NOOP
+                try:
+                    status = conn.noop()[0]
+                    if status != 250:
+                        raise Exception("NOOP failed")
+                except Exception:
+                    print(f"[SMTP Pool] Connection unhealthy for {sender_email}, creating fresh one")
+                    self._close_entry(sender_email)
+                    entry = None
+
+        if not entry:
+            # Create a new connection
+            host = get_smtp_host(sender_email)
+            print(f"[SMTP Pool] Opening new connection to {host} for {sender_email}")
+            conn = smtplib.SMTP(host, 587, timeout=30)
+            conn.starttls()
+            conn.login(sender_email, app_password.replace(" ", ""))
+            self.pools[sender_email] = {
+                "conn": conn,
+                "msg_count": 0,
+                "last_used": time.time()
+            }
+            print(f"[SMTP Pool] Authenticated successfully for {sender_email}")
+
+        return self.pools[sender_email]["conn"]
+
+    def release(self, sender_email: str):
+        """Marks a connection as idle after sending. Resets session state with RSET."""
+        entry = self.pools.get(sender_email)
+        if entry:
+            try:
+                entry["conn"].rset()  # Clear session state for next use
+            except Exception:
+                pass
+            entry["msg_count"] += 1
+            entry["last_used"] = time.time()
+
+    def _close_entry(self, sender_email: str):
+        """Safely closes and removes a single pooled connection."""
+        entry = self.pools.pop(sender_email, None)
+        if entry:
+            try:
+                entry["conn"].quit()
+            except Exception:
+                pass
+
+    def close_all(self):
+        """Gracefully closes all pooled connections. Called on app shutdown."""
+        for email in list(self.pools.keys()):
+            self._close_entry(email)
+        print("[SMTP Pool] All connections closed.")
+
+
+smtp_pool = SMTPPoolManager()
+
 
 # --- Core Functions ---
-
-def load_settings():
-    if not os.path.exists(SETTINGS_FILE):
-        with open(SETTINGS_FILE, "w") as f:
-            json.dump(DEFAULT_SETTINGS, f, indent=4)
-        return DEFAULT_SETTINGS
-    with open(SETTINGS_FILE, "r") as f:
-        return json.load(f)
-
-def save_settings(settings_data):
-    with open(SETTINGS_FILE, "w") as f:
-        json.dump(settings_data, f, indent=4)
 
 async def save_upload_file(file: UploadFile, directory: str) -> str:
     safe_filename = os.path.basename(file.filename.replace('\\', '/'))
@@ -149,77 +207,42 @@ async def save_upload_file(file: UploadFile, directory: str) -> str:
         f.write(content)
     return dest_path
 
-def load_registry():
-    if not os.path.exists(REGISTRY_FILE):
-        with open(REGISTRY_FILE, "w") as f:
-            json.dump([], f)
-        return []
-    with open(REGISTRY_FILE, "r") as f:
-        return json.load(f)
-
-def save_registry(data):
-    with open(REGISTRY_FILE, "w") as f:
-        json.dump(data, f, indent=4)
-
 # --- API Endpoints ---
 
 @app.get("/api/settings")
 def get_settings():
-    return load_settings()
+    settings = database.get_settings()
+    return settings if settings else database.DEFAULT_SETTINGS
 
 @app.post("/api/settings")
 def update_settings(settings_data: dict):
-    save_settings(settings_data)
+    database.save_settings(settings_data)
     return {"status": "success", "message": "Settings updated."}
 
 # --- Registry CRUD ---
 
 @app.get("/api/registry")
 def get_registry():
-    return load_registry()
+    return database.get_all_clients()
 
 @app.post("/api/registry")
 def add_client(data = Body(...)):
     """Accepts a single client dict or an array of dicts for batch seeding."""
-    registry = load_registry()
     entries = data if isinstance(data, list) else [data]
-    added = []
-    for entry in entries:
-        client = {
-            "id": str(uuid.uuid4())[:8],
-            "name": entry.get("name", "").strip(),
-            "email": entry.get("email", "").strip(),
-            "cc": entry.get("cc", "").strip(),
-            "phone": entry.get("phone", "").strip(),
-            "added_at": datetime.now().isoformat()
-        }
-        if not client["name"]:
-            continue
-        registry.append(client)
-        added.append(client)
-    save_registry(registry)
+    added = database.add_clients_batch(entries)
     return {"status": "success", "added": len(added), "data": added}
 
 @app.put("/api/registry/{client_id}")
 def update_client(client_id: str, data: dict):
-    registry = load_registry()
-    for client in registry:
-        if client["id"] == client_id:
-            client["name"] = data.get("name", client["name"]).strip()
-            client["email"] = data.get("email", client["email"]).strip()
-            client["cc"] = data.get("cc", client.get("cc", "")).strip()
-            client["phone"] = data.get("phone", client["phone"]).strip()
-            save_registry(registry)
-            return {"status": "success", "data": client}
-    raise HTTPException(status_code=404, detail="Client not found.")
+    updated = database.update_client(client_id, data)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    return {"status": "success", "data": updated}
 
 @app.delete("/api/registry/{client_id}")
 def delete_client(client_id: str):
-    registry = load_registry()
-    new_registry = [c for c in registry if c["id"] != client_id]
-    if len(new_registry) == len(registry):
+    if not database.delete_client(client_id):
         raise HTTPException(status_code=404, detail="Client not found.")
-    save_registry(new_registry)
     return {"status": "success"}
 
 @app.post("/api/split-pdf")
@@ -244,7 +267,7 @@ async def split_pdf(files: List[UploadFile] = File(...)):
             with open(out_path, "wb") as f:
                 writer.write(f)
             
-    settings = load_settings()
+    settings = database.get_settings() or {}
     save_path = settings.get("save_path", "").strip()
     if not save_path or not os.path.isdir(save_path):
         save_path = os.path.join(os.path.expanduser('~'), 'Downloads')
@@ -264,8 +287,8 @@ def open_folder(req: OpenFolderRequest):
 @app.post("/api/test-connection")
 async def test_connection(data: dict):
     sender_id = data.get("sender_id")
-    settings = load_settings()
-    sender = next((s for s in settings["senders"] if s["id"] == sender_id), None)
+    settings = database.get_settings() or {}
+    sender = next((s for s in settings.get("senders", []) if s["id"] == sender_id), None)
     if not sender: raise HTTPException(status_code=404, detail="Sender not found.")
     try:
         host = get_smtp_host(sender["email"])
@@ -277,6 +300,7 @@ async def test_connection(data: dict):
         raise HTTPException(status_code=400, detail=str(e))
 
 def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, custom_subject=None, custom_body=None):
+    file_names = ", ".join(os.path.basename(f) for f in temp_files)
     try:
         # Stage 1: Prep
         emit_status(task_id, 10, "Preparing attachments...")
@@ -299,28 +323,47 @@ def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bil
                 part['Content-Disposition'] = f'attachment; filename="{filename}"'
                 msg.attach(part)
         
-        # Stage 2: Connect
-        emit_status(task_id, 30, "Contacting SMTP server...")
-        host = get_smtp_host(sender["email"])
+        # Stage 2: Get pooled connection
+        emit_status(task_id, 30, "Acquiring SMTP connection...")
+        try:
+            conn = smtp_pool.get_connection(sender["email"], sender["app_password"])
+        except Exception:
+            # Fallback: if pool fails, create a fresh inline connection
+            emit_status(task_id, 40, "Pool failed, creating fresh connection...")
+            host = get_smtp_host(sender["email"])
+            conn = smtplib.SMTP(host, 587, timeout=30)
+            conn.starttls()
+            conn.login(sender["email"], sender["app_password"].replace(" ", ""))
         
-        with smtplib.SMTP(host, 587, timeout=30) as server:
-            server.starttls()
+        # Stage 3: Deliver
+        emit_status(task_id, 70, "Delivering message...")
+        recipients = [receiver_email]
+        if cc_email: recipients.extend([c.strip() for c in cc_email.split(",")])
+        conn.sendmail(sender["email"], recipients, msg.as_string())
+        
+        # Release back to pool
+        smtp_pool.release(sender["email"])
             
-            # Stage 3: Auth
-            emit_status(task_id, 60, "Authenticating...")
-            server.login(sender["email"], sender["app_password"].replace(" ", ""))
-            
-            # Stage 4: Deliver
-            emit_status(task_id, 80, "Delivering message...")
-            recipients = [receiver_email]
-            if cc_email: recipients.extend([c.strip() for c in cc_email.split(",")])
-            server.sendmail(sender["email"], recipients, msg.as_string())
-            
-        # Stage 5: Success
+        # Stage 4: Success
         emit_status(task_id, 100, "Success!")
+        
+        # Log to dispatch history
+        database.log_dispatch(
+            task_id=task_id, sender_email=sender["email"],
+            recipient_name=receiver_name, recipient_email=receiver_email,
+            cc_email=cc_email, template_name=bill_type.get("name", "Unknown"),
+            file_names=file_names, status="success"
+        )
         
     except Exception as e:
         emit_status(task_id, -1, f"Error: {str(e)}")
+        # Log failure to dispatch history
+        database.log_dispatch(
+            task_id=task_id, sender_email=sender.get("email", ""),
+            recipient_name=receiver_name, recipient_email=receiver_email,
+            cc_email=cc_email, template_name=bill_type.get("name", "Unknown"),
+            file_names=file_names, status="failed", error_message=str(e)
+        )
     finally:
         # Clean isolation folder
         for f in temp_files:
@@ -343,8 +386,8 @@ async def send_bill(
     body: Optional[str] = Form(None),
     files: List[UploadFile] = File(...)
 ):
-    settings = load_settings()
-    sender = next((s for s in settings["senders"] if s["id"] == sender_id), None)
+    settings = database.get_settings() or {}
+    sender = next((s for s in settings.get("senders", []) if s["id"] == sender_id), None)
     if not sender: raise HTTPException(status_code=400, detail="Sender not found.")
     all_templates = settings.get("master_bill_types", settings.get("bill_types", []))
     bill_type = next((b for b in all_templates if b["id"] == bill_type_id), None)
