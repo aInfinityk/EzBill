@@ -251,7 +251,7 @@ export default function BillSender({ settings, onStatus, isActive }) {
   if (!settings) return <div className="text-muted animate-fade-in">Establishing secure connection...</div>;
 
   const currentSender = settings?.senders?.find(s => s.id === senderId);
-  const currentCompany = currentSender?.company_name || "Tally Sender";
+  const currentCompany = currentSender?.company_name || "Dispatch Center";
   
   const availableTemplates = (settings.master_bill_types || [])
     .filter(bt => currentSender?.assigned_template_ids?.includes(bt.id));

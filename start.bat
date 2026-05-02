@@ -1,6 +1,6 @@
 @echo off
 echo =======================================
-echo     Starting Tally Bill Sender 
+echo     Starting Dispatch Center 
 echo =======================================
 
 echo Checking Python virtual environment...

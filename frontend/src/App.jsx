@@ -45,7 +45,7 @@ function App() {
 
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="logo">
-          <span>{sidebarCollapsed ? 'T' : 'TallySender'}</span>
+          <span>{sidebarCollapsed ? 'C' : 'Command Center'}</span>
         </div>
         
         <div className="collapse-toggle" onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>

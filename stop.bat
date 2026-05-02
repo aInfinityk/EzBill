@@ -1,10 +1,10 @@
 @echo off
-title Stop Tally Sender
+title Stop Dispatch Center
 echo =======================================
-echo     Stopping Tally Bill Sender 
+echo     Stopping Dispatch Center 
 echo =======================================
 echo.
-echo Searching for Tally Sender Server running on port 8000...
+echo Searching for Dispatch Center Server running on port 8000...
 
 for /f "tokens=5" %%a in ('netstat -aon ^| find ":8000" ^| find "LISTENING"') do (
     echo Terminating Process ID: %%a
@@ -14,7 +14,7 @@ for /f "tokens=5" %%a in ('netstat -aon ^| find ":8000" ^| find "LISTENING"') do
     goto :end
 )
 
-echo No active Tally Sender Server found! It might already be stopped!
+echo No active Dispatch Center Server found! It might already be stopped!
 
 :end
 echo.

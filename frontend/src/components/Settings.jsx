@@ -258,7 +258,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               <div className="form-group">
                 <label>Default Output Directory (PDF Processing)</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <input type="text" value={draft.save_path || ''} onChange={(e) => setDraft({...draft, save_path: e.target.value})} placeholder="C:\Users\Documents\TallyOutput" />
+                    <input type="text" value={draft.save_path || ''} onChange={(e) => setDraft({...draft, save_path: e.target.value})} placeholder="C:\\Users\\Documents\\DispatchOutput" />
                 </div>
               </div>
 
