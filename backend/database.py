@@ -14,10 +14,30 @@ import os
 import json
 import sqlite3
 import uuid
+import sys
 from datetime import datetime
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+import shutil
+
+def get_app_dir():
+    """Returns the writable directory for app data (settings, DB, logs)."""
+    if getattr(sys, 'frozen', False):
+        # Running as EXE: Use %APPDATA%/CommandCenter
+        app_data = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "CommandCenter")
+        os.makedirs(app_data, exist_ok=True)
+        return app_data
+    else:
+        # Running as Script: Use backend/
+        return os.path.dirname(os.path.abspath(__file__))
+
+BASE_DIR = get_app_dir()
 DB_PATH = os.path.join(BASE_DIR, "app_data.db")
+
+# If running as an EXE, check if we need to copy the bundled default database
+if getattr(sys, 'frozen', False):
+    bundled_db = os.path.join(sys._MEIPASS, "app_data.db")
+    if not os.path.exists(DB_PATH) and os.path.exists(bundled_db):
+        shutil.copy2(bundled_db, DB_PATH)
 
 # --- Default Configuration (used when no settings exist) ---
 DEFAULT_SETTINGS = {

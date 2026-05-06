@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import smtplib
 import shutil
@@ -411,8 +412,17 @@ async def send_bill(
     
     return {"status": "enqueued", "task_id": task_id}
 
+# --- Path Resolution (works for both dev and PyInstaller bundle) ---
+def get_resource_path(relative_path):
+    """Get absolute path to resource, works for dev and for PyInstaller."""
+    try:
+        base_path = sys._MEIPASS
+    except AttributeError:
+        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_path, relative_path)
+
 # --- Frontend Serving ---
-frontend_dist = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
+frontend_dist = get_resource_path(os.path.join("frontend", "dist"))
 if os.path.exists(frontend_dist):
     app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 

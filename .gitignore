@@ -9,3 +9,6 @@ frontend/dist/
 ROADMAP.md
 ROADMAP_PROPOSALS.md
 scratch/
+build/
+*.spec
+Installer/output/
