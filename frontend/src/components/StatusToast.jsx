@@ -21,7 +21,7 @@ export default function StatusToast({ status, onClear }) {
       case 'loading':
         return <div className="spinner"></div>;
       case 'success':
-        return <span style={{ color: '#34d399', fontSize: '1.2rem' }}>✔</span>;
+        return <span className="success-icon-anim" style={{ color: '#34d399', fontSize: '1.2rem' }}>✔</span>;
       case 'error':
         return <span style={{ color: '#f87171', fontSize: '1.2rem', fontWeight: 'bold' }}>!</span>;
       default:

@@ -87,6 +87,25 @@ body::before {
   transition: padding-left 0.3s ease;
 }
 
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.3);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 92, 246, 0.5);
+}
+
 /* Glass panel */
 .glass-panel {
   background: var(--glass-bg);
@@ -95,6 +114,12 @@ body::before {
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   border-radius: 16px;
+  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.3s ease;
+}
+
+.glass-panel:hover {
+  transform: translateY(-2px) scale(1.005);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.45);
 }
 
 /* Sidebar */
@@ -629,6 +654,17 @@ select option {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes successPop {
+  0% { transform: scale(0.5); opacity: 0; }
+  50% { transform: scale(1.2); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.success-icon-anim {
+  animation: successPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  display: inline-block;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -1128,4 +1164,34 @@ select option {
 .inline-edit-input:focus {
   border-color: var(--primary) !important;
   outline: none;
+}
+
+.sticky-actions {
+  position: sticky;
+  top: 1.5rem; /* Floating padding from top */
+  z-index: 100;
+  margin-bottom: 2rem;
+  display: flex;
+  justify-content: flex-end;
+  gap: 1rem;
+  pointer-events: none; /* Prevent container from blocking interactions */
+}
+
+.sticky-actions > button, 
+.sticky-actions > div {
+  pointer-events: auto; /* Re-enable for buttons */
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3); /* Add slight shadow for depth since background is gone */
+}
+
+/* Specific adjustment for sidebar sticky buttons in Settings - now floating like dispatch */
+.settings-nav .sticky-actions {
+  margin-bottom: 1.5rem;
+  justify-content: flex-start;
+  top: 1.5rem;
+  background: transparent;
+  backdrop-filter: none;
+  border-bottom: none;
+  width: 100%;
+  margin-left: 0;
+  padding: 0;
 }

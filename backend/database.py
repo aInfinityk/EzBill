@@ -273,6 +273,37 @@ def add_clients_batch(entries: list) -> list:
         conn.close()
 
 
+def update_clients_batch(updates: list) -> list:
+    """Updates multiple clients in a single transaction. Returns list of updated records."""
+    updated_records = []
+    conn = _get_conn()
+    try:
+        for data in updates:
+            client_id = data.get("id")
+            if not client_id:
+                continue
+            
+            existing = conn.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
+            if not existing:
+                continue
+                
+            updated = {
+                "name": data.get("name", existing["name"]).strip(),
+                "email": data.get("email", existing["email"]).strip(),
+                "cc": data.get("cc", existing["cc"]).strip(),
+                "phone": data.get("phone", existing["phone"]).strip(),
+            }
+            conn.execute(
+                "UPDATE clients SET name=?, email=?, cc=?, phone=? WHERE id=?",
+                (updated["name"], updated["email"], updated["cc"], updated["phone"], client_id)
+            )
+            updated_records.append({**updated, "id": client_id, "added_at": existing["added_at"]})
+        conn.commit()
+        trigger_continuous_backup()
+        return updated_records
+    finally:
+        conn.close()
+
 def update_client(client_id: str, data: dict) -> dict:
     """Updates an existing client. Returns updated record or None if not found."""
     conn = _get_conn()

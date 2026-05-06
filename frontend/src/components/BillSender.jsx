@@ -291,6 +291,13 @@ export default function BillSender({ settings, onStatus, isActive }) {
       <input type="file" accept="application/pdf" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} />
 
       <form onSubmit={handleSubmit}>
+        <div className="sticky-actions">
+          <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 WhatsApp Alert</button>
+          <button type="submit" className="primary-btn pulse" disabled={loading} style={{ width: 'auto' }}>
+            {loading ? 'Initializing...' : '✉️ Dispatch Invoice'}
+          </button>
+        </div>
+
         <div className="grid-2">
           <div>
             <div className="form-group">
@@ -446,12 +453,7 @@ export default function BillSender({ settings, onStatus, isActive }) {
           </div>
         )}
 
-        <div className="mt-2" style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-          <button type="button" className="secondary-btn" onClick={handleWhatsApp}>💬 WhatsApp Alert</button>
-          <button type="submit" className="primary-btn pulse" disabled={loading} style={{ width: 'auto' }}>
-            {loading ? 'Initializing...' : '✉️ Dispatch Invoice'}
-          </button>
-        </div>
+        {/* Buttons moved to top sticky bar */}
       </form>
 
       {/* Auto-Save Confirmation Dialog */}

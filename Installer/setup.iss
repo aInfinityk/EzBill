@@ -37,3 +37,10 @@ Name: "{autodesktop}\Command Center"; Filename: "{app}\CommandCenter.exe"; Tasks
 
 [Run]
 Filename: "{app}\CommandCenter.exe"; Description: "{cm:LaunchProgram,Command Center}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Remove the main database to ensure a clean start on next install
+Type: files; Name: "{userappdata}\CommandCenter\app_data.db"
+Type: files; Name: "{userappdata}\CommandCenter\app_data.db-wal"
+Type: files; Name: "{userappdata}\CommandCenter\app_data.db-shm"
+; Note: We explicitly do NOT include the backup files here so they remain as a safety net.

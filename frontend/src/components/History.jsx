@@ -1,0 +1,138 @@
+import { useState, useEffect } from 'react';
+
+const API_BASE = '/api';
+
+export default function History({ onStatus, isActive }) {
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const fetchHistory = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/history?limit=200`);
+      if (res.ok) {
+        const data = await res.json();
+        setHistory(data);
+      }
+    } catch (err) {
+      console.error("Failed to load history", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isActive) {
+      fetchHistory();
+    }
+  }, [isActive]);
+
+  const filteredHistory = history.filter(record => 
+    record.recipient_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    record.recipient_email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    record.template_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    record.status?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const getStatusBadge = (status) => {
+    const s = status.toLowerCase();
+    if (s.includes('fail') || s.includes('error')) {
+      return <span className="stat-chip" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.2)' }}>Failed</span>;
+    }
+    if (s.includes('success') || s.includes('sent')) {
+      return <span className="stat-chip" style={{ background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', borderColor: 'rgba(34, 197, 94, 0.2)' }}>Success</span>;
+    }
+    return <span className="stat-chip">{status}</span>;
+  };
+
+  const formatDate = (isoString) => {
+    if (!isoString) return 'Unknown';
+    const date = new Date(isoString);
+    return date.toLocaleString(undefined, { 
+      month: 'short', day: 'numeric', 
+      hour: '2-digit', minute: '2-digit' 
+    });
+  };
+
+  return (
+    <div className="animate-fade-in">
+      <div className="page-header">
+        <h1 className="page-title">Dispatch History</h1>
+        <p className="page-subtitle">Audit log of all sent invoices and operations.</p>
+      </div>
+
+      <div className="registry-toolbar">
+        <div className="registry-search-wrap">
+          <span className="search-icon">🔍</span>
+          <input 
+            type="text" 
+            className="registry-search"
+            placeholder="Search by client, email, or status..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button className="search-clear" onClick={() => setSearchQuery('')}>✖</button>
+          )}
+        </div>
+        <button className="secondary-btn" onClick={fetchHistory} disabled={loading} style={{ padding: '0.6rem 1rem' }}>
+          {loading ? '⏳ Refreshing...' : '🔄 Refresh Log'}
+        </button>
+      </div>
+
+      <div className="registry-stats">
+        <span className="stat-chip accent">Total Records: {history.length}</span>
+        {searchQuery && <span className="stat-chip">Filtered: {filteredHistory.length}</span>}
+      </div>
+
+      <div className="glass-panel registry-table-wrap">
+        <table className="registry-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Recipient</th>
+              <th>Status</th>
+              <th>Files Sent</th>
+              <th>Details / Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredHistory.length === 0 ? (
+              <tr>
+                <td colSpan="5" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                  {history.length === 0 ? 'No dispatch history found.' : 'No records match your search.'}
+                </td>
+              </tr>
+            ) : (
+              filteredHistory.map((record) => (
+                <tr key={record.id} className="registry-row">
+                  <td className="registry-cell date-cell">{formatDate(record.dispatched_at)}</td>
+                  <td className="registry-cell">
+                    <div style={{ fontWeight: 500 }}>{record.recipient_name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{record.recipient_email}</div>
+                  </td>
+                  <td className="registry-cell">
+                    {getStatusBadge(record.status)}
+                  </td>
+                  <td className="registry-cell" style={{ maxWidth: '150px' }}>
+                    <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.8rem' }} title={record.file_names}>
+                      {record.file_names || 'N/A'}
+                    </div>
+                  </td>
+                  <td className="registry-cell">
+                    {record.error_message ? (
+                      <span style={{ color: '#ef4444', fontSize: '0.85rem' }}>{record.error_message}</span>
+                    ) : (
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Template: {record.template_name}</span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

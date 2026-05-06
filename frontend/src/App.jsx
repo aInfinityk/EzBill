@@ -5,6 +5,7 @@ import Settings from './components/Settings';
 import TaskMonitor from './components/TaskMonitor';
 import StatusToast from './components/StatusToast';
 import CustomerRegistry from './components/CustomerRegistry';
+import History from './components/History';
 
 const API_BASE = '/api';
 
@@ -14,6 +15,8 @@ function App() {
   const [status, setStatus] = useState(null);
   const [settings, setSettings] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark');
+  const [logoClicks, setLogoClicks] = useState(0);
+  const [showEgg, setShowEgg] = useState(false);
 
   // Apply theme to document root
   useEffect(() => {
@@ -42,6 +45,23 @@ function App() {
     fetchSettings();
   }, []);
 
+  useEffect(() => {
+    if (showEgg) {
+      const timer = setTimeout(() => setShowEgg(false), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [showEgg]);
+
+  const handleLogoClick = () => {
+    setLogoClicks(prev => {
+      if (prev + 1 >= 7) {
+        setShowEgg(true);
+        return 0;
+      }
+      return prev + 1;
+    });
+  };
+
   const triggerStatus = (message, type = 'loading') => {
     setStatus({ message, type });
   };
@@ -53,8 +73,12 @@ function App() {
       {status && <StatusToast status={status} onClear={clearStatus} />}
 
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
-        <div className="logo">
-          <span>{sidebarCollapsed ? 'C' : 'Command Center'}</span>
+        <div className="logo" onClick={handleLogoClick} style={{ cursor: 'pointer', userSelect: 'none' }}>
+          {showEgg ? (
+            <span style={{ display: 'inline-block', animation: 'fadeInDown 0.4s ease', color: 'var(--primary)', textShadow: '0 0 12px var(--primary)', whiteSpace: 'nowrap', fontSize: '1.2rem' }}>Made by aInfinityk</span>
+          ) : (
+            <span>{sidebarCollapsed ? 'C' : 'Command Center'}</span>
+          )}
         </div>
 
         <button className="theme-toggle" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
@@ -91,6 +115,14 @@ function App() {
           </button>
           
           <button 
+            className={`nav-btn ${activeTab === 'history' ? 'active' : ''}`}
+            onClick={() => setActiveTab('history')}
+          >
+            <span>📜</span>
+            <span className="nav-label">History</span>
+          </button>
+          
+          <button 
             className={`nav-btn ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => setActiveTab('settings')}
           >
@@ -112,6 +144,10 @@ function App() {
         
         <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
           <PDFSplitter onStatus={triggerStatus} />
+        </div>
+        
+        <div style={{ display: activeTab === 'history' ? 'block' : 'none' }}>
+          <History onStatus={triggerStatus} isActive={activeTab === 'history'} />
         </div>
         
         <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>

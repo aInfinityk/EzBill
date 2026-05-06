@@ -112,6 +112,12 @@ export default function Settings({ settings, onStatus, onRefresh }) {
 
       <div className="settings-layout">
         <nav className="settings-nav">
+          <div className="sticky-actions">
+            <button className="primary-btn pulse" onClick={handleSave} style={{ width: '100%' }}>
+              Apply Changes
+            </button>
+          </div>
+
           <button 
             className={`settings-nav-item ${activeSubTab === 'profiles' ? 'active' : ''}`}
             onClick={() => setActiveSubTab('profiles')}
@@ -136,12 +142,6 @@ export default function Settings({ settings, onStatus, onRefresh }) {
           >
             💾 Data Management
           </button>
-          
-          <div style={{ marginTop: 'auto', paddingTop: '2rem' }}>
-            <button className="primary-btn pulse" onClick={handleSave}>
-              Apply Changes
-            </button>
-          </div>
         </nav>
 
         <section className="settings-content">

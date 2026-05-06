@@ -9,7 +9,10 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
   const [newClient, setNewClient] = useState({ name: '', email: '', cc: '', phone: '' });
   const [loading, setLoading] = useState(true);
   const [editingClient, setEditingClient] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
+  const [importOptions, setImportOptions] = useState({ extractNames: true, duplicateAction: 'skip' });
   const nameRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const fetchClients = async () => {
     try {
@@ -43,6 +46,102 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       }
     } catch {
       onStatus('Failed to add client.', 'error');
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/registry/import-csv/analyze`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok && data.status === 'success') {
+        setImportPreview(data.records);
+      } else {
+        onStatus(data.detail || 'Failed to analyze CSV.', 'error');
+      }
+    } catch (err) {
+      onStatus('Failed to analyze CSV.', 'error');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setLoading(false);
+    }
+  };
+
+  const executeImport = async () => {
+    if (!importPreview) return;
+    setLoading(true);
+    
+    const payload = { create: [], update: [] };
+    let skippedInvalid = 0;
+    
+    importPreview.forEach(record => {
+      let finalName = record.original_name;
+      
+      if (record.status === 'invalid') {
+        skippedInvalid++;
+        return;
+      }
+      
+      if (record.status === 'missing_name') {
+        if (importOptions.extractNames) {
+          finalName = record.suggested_name;
+        } else {
+          skippedInvalid++;
+          return;
+        }
+      }
+      
+      const clientData = {
+        name: finalName,
+        email: record.original_email,
+        cc: record.cc,
+        phone: record.phone
+      };
+      
+      if (record.status === 'duplicate') {
+        if (importOptions.duplicateAction === 'overwrite') {
+          payload.update.push({ ...clientData, id: record.existing_id });
+        }
+        // If 'skip', we do nothing
+      } else {
+        payload.create.push(clientData);
+      }
+    });
+    
+    if (payload.create.length === 0 && payload.update.length === 0) {
+      onStatus('No records selected for import.', 'error');
+      setImportPreview(null);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/registry/import-csv/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.status === 'success') {
+        onStatus(data.message, 'success');
+        setImportPreview(null);
+        fetchClients();
+      } else {
+        onStatus(data.detail || 'Failed to execute import.', 'error');
+      }
+    } catch (err) {
+      onStatus('Failed to execute import.', 'error');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -106,9 +205,21 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
             <button className="search-clear" onClick={() => setSearch('')}>✕</button>
           )}
         </div>
-        <button className="primary-btn" style={{ width: 'auto', padding: '0.75rem 1.5rem' }} onClick={() => setShowModal(true)}>
-          + Add Client
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <input 
+            type="file" 
+            accept=".csv" 
+            ref={fileInputRef} 
+            style={{ display: 'none' }} 
+            onChange={handleFileUpload} 
+          />
+          <button className="secondary-btn" style={{ padding: '0.75rem 1rem' }} onClick={() => fileInputRef.current?.click()}>
+            📥 Import CSV
+          </button>
+          <button className="primary-btn" style={{ width: 'auto', padding: '0.75rem 1.5rem' }} onClick={() => setShowModal(true)}>
+            + Add Client
+          </button>
+        </div>
       </div>
 
       {/* Stats Bar */}
@@ -217,6 +328,97 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setShowModal(false)}>Cancel</button>
               <button className="primary-btn" style={{ width: 'auto' }} onClick={handleAdd}>Save Client</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Preview Modal */}
+      {importPreview && (
+        <div className="modal-overlay" onClick={() => setImportPreview(null)}>
+          <div className="modal-form glass-panel animate-fade-in" style={{ maxWidth: '540px' }} onClick={e => e.stopPropagation()}>
+            <h2 style={{ marginBottom: '0.5rem' }}>Import Analysis</h2>
+            <p className="text-muted" style={{ marginBottom: '1.5rem', fontSize: '0.85rem' }}>
+              We've analyzed your CSV. Please select how to handle the following scenarios:
+            </p>
+
+            <div className="glass-panel" style={{ padding: '1rem', background: 'rgba(0,0,0,0.2)', marginBottom: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Records</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '700' }}>{importPreview.length}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Ready</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#34d399' }}>
+                    {importPreview.filter(r => r.status === 'valid').length}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Missing Name</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#fbbf24' }}>
+                    {importPreview.filter(r => r.status === 'missing_name').length}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Duplicates</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#f87171' }}>
+                    {importPreview.filter(r => r.status === 'duplicate').length}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {importPreview.some(r => r.status === 'missing_name') && (
+              <div className="form-group">
+                <label className="dm-checkbox-label">
+                  <input 
+                    type="checkbox" 
+                    checked={importOptions.extractNames} 
+                    onChange={e => setImportOptions({ ...importOptions, extractNames: e.target.checked })}
+                  />
+                  <span>Extract missing names from email addresses (e.g. 'john' from 'john@doe.com')</span>
+                </label>
+              </div>
+            )}
+
+            {importPreview.some(r => r.status === 'duplicate') && (
+              <div className="form-group">
+                <label style={{ marginBottom: '0.5rem', display: 'block' }}>Duplicate Handling (Existing Clients)</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  <label className="dm-radio-label">
+                    <input 
+                      type="radio" 
+                      name="dupAction" 
+                      checked={importOptions.duplicateAction === 'skip'} 
+                      onChange={() => setImportOptions({ ...importOptions, duplicateAction: 'skip' })}
+                    />
+                    <div>
+                      <strong>Skip</strong>
+                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Do not import or change existing clients.</p>
+                    </div>
+                  </label>
+                  <label className="dm-radio-label">
+                    <input 
+                      type="radio" 
+                      name="dupAction" 
+                      checked={importOptions.duplicateAction === 'overwrite'} 
+                      onChange={() => setImportOptions({ ...importOptions, duplicateAction: 'overwrite' })}
+                    />
+                    <div>
+                      <strong>Overwrite</strong>
+                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Update existing clients with the data from CSV.</p>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button className="secondary-btn" onClick={() => setImportPreview(null)}>Cancel</button>
+              <button className="primary-btn" style={{ width: 'auto' }} onClick={executeImport}>
+                Import Selected Records
+              </button>
             </div>
           </div>
         </div>

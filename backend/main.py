@@ -8,6 +8,8 @@ import uuid
 import time
 import asyncio
 import subprocess
+import csv
+import io
 from datetime import datetime
 from typing import List, Optional
 from contextlib import asynccontextmanager
@@ -246,6 +248,114 @@ def delete_client(client_id: str):
         raise HTTPException(status_code=404, detail="Client not found.")
     return {"status": "success"}
 
+from pydantic import BaseModel
+from typing import List
+
+@app.post("/api/registry/import-csv/analyze")
+async def import_csv_analyze(file: UploadFile = File(...)):
+    if not file.filename.endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Only .csv files are accepted.")
+    
+    try:
+        content = await file.read()
+        text = content.decode("utf-8-sig", errors="replace")
+        reader = csv.DictReader(io.StringIO(text))
+        
+        if not reader.fieldnames:
+            raise HTTPException(status_code=400, detail="CSV file appears to be empty or has no headers.")
+            
+        alias_map = {
+            "name": ["name", "client name", "customer name", "party name", "contact", "company"],
+            "email": ["email", "email address", "e-mail", "mail", "primary email"],
+            "cc": ["cc", "cc email", "secondary email", "cc address"],
+            "phone": ["phone", "phone number", "mobile", "cell", "contact number"]
+        }
+        
+        def find_best_key(row_keys, expected_field):
+            for key in row_keys:
+                if not key: continue
+                normalized_key = key.strip().lower()
+                if normalized_key in alias_map[expected_field]:
+                    return key
+            return None
+
+        row_keys = reader.fieldnames
+        key_mapping = {
+            "name": find_best_key(row_keys, "name"),
+            "email": find_best_key(row_keys, "email"),
+            "cc": find_best_key(row_keys, "cc"),
+            "phone": find_best_key(row_keys, "phone"),
+        }
+        
+        # Get existing clients to find duplicates
+        existing_clients = database.get_all_clients()
+        email_to_id = {c["email"].lower(): c["id"] for c in existing_clients if c["email"]}
+        name_to_id = {c["name"].lower(): c["id"] for c in existing_clients if c["name"]}
+
+        records = []
+        for row in reader:
+            name_val = row.get(key_mapping["name"], "").strip() if key_mapping["name"] else ""
+            email_val = row.get(key_mapping["email"], "").strip() if key_mapping["email"] else ""
+            cc_val = row.get(key_mapping["cc"], "").strip() if key_mapping["cc"] else ""
+            phone_val = row.get(key_mapping["phone"], "").strip() if key_mapping["phone"] else ""
+            
+            # Identify status
+            status = "valid"
+            suggested_name = name_val
+            existing_id = None
+            
+            if not name_val and not email_val:
+                status = "invalid" # Totally useless row
+            elif not name_val and email_val:
+                status = "missing_name"
+                suggested_name = email_val.split('@')[0]
+            else:
+                # Check duplicates by email or name
+                if email_val and email_val.lower() in email_to_id:
+                    status = "duplicate"
+                    existing_id = email_to_id[email_val.lower()]
+                elif name_val and name_val.lower() in name_to_id:
+                    status = "duplicate"
+                    existing_id = name_to_id[name_val.lower()]
+                    
+            records.append({
+                "original_name": name_val,
+                "original_email": email_val,
+                "cc": cc_val,
+                "phone": phone_val,
+                "status": status,
+                "suggested_name": suggested_name,
+                "existing_id": existing_id
+            })
+            
+        return {"status": "success", "records": records}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to analyze CSV: {str(e)}")
+
+class ClientImportPayload(BaseModel):
+    create: List[dict] = []
+    update: List[dict] = []
+
+@app.post("/api/registry/import-csv/execute")
+def import_csv_execute(payload: ClientImportPayload):
+    try:
+        added = []
+        if payload.create:
+            added = database.add_clients_batch(payload.create)
+            
+        updated = []
+        if payload.update:
+            updated = database.update_clients_batch(payload.update)
+            
+        return {
+            "status": "success",
+            "added": len(added),
+            "updated": len(updated),
+            "message": f"Successfully imported: {len(added)} added, {len(updated)} updated."
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database execution failed: {str(e)}")
+
 # --- Database Management ---
 
 @app.get("/api/database/backups")
@@ -320,6 +430,12 @@ def revert_database(data: dict = Body(...)):
         raise HTTPException(status_code=404, detail=message)
     
     return {"status": "success", "message": message}
+
+# --- History ---
+
+@app.get("/api/history")
+def get_dispatch_history(limit: int = 100, offset: int = 0):
+    return database.get_history(limit, offset)
 
 @app.post("/api/split-pdf")
 async def split_pdf(files: List[UploadFile] = File(...)):

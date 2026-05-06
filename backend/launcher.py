@@ -37,6 +37,17 @@ def get_resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
+def find_free_port(start_port=8000, max_port=8050):
+    """Find a free port starting from start_port."""
+    for port in range(start_port, max_port + 1):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(('127.0.0.1', port))
+                return port
+            except OSError:
+                continue
+    return start_port # Fallback
+
 def wait_for_server(host="127.0.0.1", port=8000, timeout=15):
     """Block until the FastAPI server is accepting connections."""
     start = time.time()
@@ -53,9 +64,9 @@ class CommandCenterApp:
     """Orchestrates the full desktop application lifecycle."""
 
     HOST = "127.0.0.1"
-    PORT = 8000
 
     def __init__(self):
+        self.PORT = find_free_port()
         self.server_thread = None
         self.tray_icon = None
         self.window = None

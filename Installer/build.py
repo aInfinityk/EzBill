@@ -80,7 +80,6 @@ def step_pyinstaller():
     add_data = [
         f'--add-data="{FRONTEND_DIST}{sep}frontend/dist"',
         f'--add-data="{ICON_PNG}{sep}."',
-        f'--add-data="backend/app_data.db{sep}."',
     ]
 
     cmd = " ".join([
