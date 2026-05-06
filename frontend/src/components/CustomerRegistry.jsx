@@ -8,6 +8,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
   const [showModal, setShowModal] = useState(false);
   const [newClient, setNewClient] = useState({ name: '', email: '', cc: '', phone: '' });
   const [loading, setLoading] = useState(true);
+  const [editingClient, setEditingClient] = useState(null);
   const nameRef = useRef(null);
 
   const fetchClients = async () => {
@@ -52,6 +53,29 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       fetchClients();
     } catch {
       onStatus('Failed to delete client.', 'error');
+    }
+  };
+
+  const handleEdit = (client) => {
+    setEditingClient({ ...client });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingClient.name.trim()) { onStatus('Client name is required.', 'error'); return; }
+    try {
+      const res = await fetch(`${API_BASE}/registry/${editingClient.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editingClient)
+      });
+      const data = await res.json();
+      if (data.status === 'success') {
+        onStatus(`${editingClient.name} updated.`, 'success');
+        setEditingClient(null);
+        fetchClients();
+      }
+    } catch {
+      onStatus('Failed to update client.', 'error');
     }
   };
 
@@ -114,26 +138,50 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
                 <th>CC</th>
                 <th>Phone</th>
                 <th>Added</th>
-                <th style={{ width: '50px' }}></th>
+                <th style={{ width: '90px' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(client => (
-                <tr key={client.id} className="registry-row">
-                  <td className="registry-cell name-cell">
-                    <span className="client-avatar">{client.name.charAt(0).toUpperCase()}</span>
-                    {client.name}
-                  </td>
-                  <td className="registry-cell">{client.email || <span className="text-muted">—</span>}</td>
-                  <td className="registry-cell">{client.cc || <span className="text-muted">—</span>}</td>
-                  <td className="registry-cell">{client.phone || <span className="text-muted">—</span>}</td>
-                  <td className="registry-cell date-cell">
-                    {client.added_at ? new Date(client.added_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
-                  </td>
-                  <td className="registry-cell">
-                    <button className="icon-btn delete-btn" onClick={() => handleDelete(client)} title="Remove client">🗑</button>
-                  </td>
-                </tr>
+                editingClient && editingClient.id === client.id ? (
+                  <tr key={client.id} className="registry-row editing-row">
+                    <td className="registry-cell name-cell">
+                      <span className="client-avatar">{editingClient.name.charAt(0).toUpperCase()}</span>
+                      <input type="text" value={editingClient.name} onChange={e => setEditingClient({...editingClient, name: e.target.value})} className="inline-edit-input" />
+                    </td>
+                    <td className="registry-cell"><input type="email" value={editingClient.email} onChange={e => setEditingClient({...editingClient, email: e.target.value})} className="inline-edit-input" /></td>
+                    <td className="registry-cell"><input type="text" value={editingClient.cc} onChange={e => setEditingClient({...editingClient, cc: e.target.value})} className="inline-edit-input" /></td>
+                    <td className="registry-cell"><input type="text" value={editingClient.phone} onChange={e => setEditingClient({...editingClient, phone: e.target.value})} className="inline-edit-input" /></td>
+                    <td className="registry-cell date-cell">
+                      {client.added_at ? new Date(client.added_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
+                    </td>
+                    <td className="registry-cell">
+                      <div style={{ display: 'flex', gap: '0.25rem' }}>
+                        <button className="icon-btn" onClick={handleSaveEdit} title="Save changes" style={{ color: '#22c55e' }}>✔</button>
+                        <button className="icon-btn" onClick={() => setEditingClient(null)} title="Cancel edit" style={{ color: '#ef4444' }}>✕</button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={client.id} className="registry-row">
+                    <td className="registry-cell name-cell">
+                      <span className="client-avatar">{client.name.charAt(0).toUpperCase()}</span>
+                      {client.name}
+                    </td>
+                    <td className="registry-cell">{client.email || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell">{client.cc || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell">{client.phone || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell date-cell">
+                      {client.added_at ? new Date(client.added_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
+                    </td>
+                    <td className="registry-cell">
+                      <div style={{ display: 'flex', gap: '0.25rem' }}>
+                        <button className="icon-btn" onClick={() => handleEdit(client)} title="Edit client">✏️</button>
+                        <button className="icon-btn delete-btn" onClick={() => handleDelete(client)} title="Remove client">🗑</button>
+                      </div>
+                    </td>
+                  </tr>
+                )
               ))}
             </tbody>
           </table>

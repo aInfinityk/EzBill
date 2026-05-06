@@ -130,6 +130,12 @@ export default function Settings({ settings, onStatus, onRefresh }) {
           >
             ⚙️ App Preferences
           </button>
+          <button 
+            className={`settings-nav-item ${activeSubTab === 'data' ? 'active' : ''}`}
+            onClick={() => setActiveSubTab('data')}
+          >
+            💾 Data Management
+          </button>
           
           <div style={{ marginTop: 'auto', paddingTop: '2rem' }}>
             <button className="primary-btn pulse" onClick={handleSave}>
@@ -288,7 +294,265 @@ export default function Settings({ settings, onStatus, onRefresh }) {
             </div>
           )}
 
+          {/* --- DATA MANAGEMENT TAB --- */}
+          {activeSubTab === 'data' && (
+            <DataManagementPanel onStatus={onStatus} onRefresh={onRefresh} />
+          )}
+
         </section>
+      </div>
+    </div>
+  );
+}
+
+
+// ============================================================
+//  DATA MANAGEMENT PANEL (Self-contained sub-component)
+// ============================================================
+
+function DataManagementPanel({ onStatus, onRefresh }) {
+  const [exportTables, setExportTables] = useState({ settings: true, clients: true, dispatch_history: true });
+  const [importStrategy, setImportStrategy] = useState('overwrite');
+  const [importFile, setImportFile] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [backups, setBackups] = useState([]);
+  const [confirmRevert, setConfirmRevert] = useState(null);
+  const [reverting, setReverting] = useState(false);
+
+  useEffect(() => {
+    fetchBackups();
+  }, []);
+
+  const fetchBackups = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/database/backups`);
+      const data = await res.json();
+      setBackups(data);
+    } catch (err) {
+      console.error("Failed to fetch backups:", err);
+    }
+  };
+
+  // --- EXPORT ---
+  const handleExport = () => {
+    const selected = Object.entries(exportTables).filter(([_, v]) => v).map(([k]) => k);
+    if (selected.length === 0) {
+      onStatus('Please select at least one data category to export.', 'error');
+      return;
+    }
+    onStatus('Preparing export...', 'loading');
+    const url = `${API_BASE}/database/export?tables=${selected.join(',')}`;
+    
+    // Use a hidden anchor to trigger native browser download
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    
+    onStatus('Export download started.', 'success');
+  };
+
+  // --- IMPORT ---
+  const handleImport = async () => {
+    if (!importFile) {
+      onStatus('Please select a backup file first.', 'error');
+      return;
+    }
+    setImporting(true);
+    onStatus('Importing data...', 'loading');
+    try {
+      const formData = new FormData();
+      formData.append('file', importFile);
+      formData.append('strategy', importStrategy);
+      
+      const res = await fetch(`${API_BASE}/database/import`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      
+      if (!res.ok) {
+        throw new Error(data.detail || 'Import failed.');
+      }
+      
+      const tablesSummary = Object.entries(data.details?.rows_imported || {})
+        .map(([table, count]) => `${table}: ${count} rows`)
+        .join(', ');
+      onStatus(`Import successful! ${tablesSummary}`, 'success');
+      setImportFile(null);
+      onRefresh();
+      fetchBackups();
+    } catch (err) {
+      onStatus(err.message || 'Import failed.', 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  // --- REVERT ---
+  const handleRevert = async (backupType) => {
+    setReverting(true);
+    onStatus('Reverting database...', 'loading');
+    try {
+      const res = await fetch(`${API_BASE}/database/revert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backup_type: backupType }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Revert failed.');
+      onStatus('Database reverted successfully!', 'success');
+      setConfirmRevert(null);
+      onRefresh();
+      fetchBackups();
+    } catch (err) {
+      onStatus(err.message || 'Revert failed.', 'error');
+    } finally {
+      setReverting(false);
+    }
+  };
+
+  const strategyLabels = {
+    overwrite: { name: 'Overwrite', desc: 'Replace all existing data in the selected tables.', color: '#ef4444' },
+    append_skip: { name: 'Append (Skip Duplicates)', desc: 'Add new records only. Existing records are left unchanged.', color: '#22c55e' },
+    append_update: { name: 'Append (Update Existing)', desc: 'Add new records and update any existing records with matching IDs.', color: '#f59e0b' },
+  };
+
+  return (
+    <div className="animate-fade-in">
+      <h3 style={{ marginBottom: '0.5rem' }}>Data Management</h3>
+      <p className="text-muted" style={{ fontSize: '0.8rem', marginBottom: '2rem' }}>Export, import, and restore your application data.</p>
+
+      {/* --- EXPORT SECTION --- */}
+      <div className="glass-panel" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div>
+            <h4 style={{ color: 'var(--primary)', marginBottom: '0.25rem' }}>📤 Export Data</h4>
+            <p className="text-muted" style={{ fontSize: '0.8rem' }}>Download a JSON backup of your selected data.</p>
+          </div>
+          <button className="primary-btn" onClick={handleExport} style={{ whiteSpace: 'nowrap' }}>
+            Export Selected
+          </button>
+        </div>
+        <div style={{ display: 'flex', gap: '1.5rem', marginTop: '1rem' }}>
+          {Object.entries({ settings: 'Settings', clients: 'Client Registry', dispatch_history: 'Dispatch History' }).map(([key, label]) => (
+            <label key={key} className="dm-checkbox-label">
+              <input 
+                type="checkbox" 
+                checked={exportTables[key]} 
+                onChange={(e) => setExportTables({ ...exportTables, [key]: e.target.checked })} 
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* --- IMPORT SECTION --- */}
+      <div className="glass-panel" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
+        <h4 style={{ color: 'var(--primary)', marginBottom: '0.25rem' }}>📥 Import Data</h4>
+        <p className="text-muted" style={{ fontSize: '0.8rem', marginBottom: '1rem' }}>Restore data from a previously exported JSON backup file.</p>
+        
+        {/* File Picker */}
+        <div className="dm-file-picker" style={{ marginBottom: '1rem' }}>
+          <input
+            type="file"
+            accept=".json"
+            id="import-file-input"
+            style={{ display: 'none' }}
+            onChange={(e) => setImportFile(e.target.files[0] || null)}
+          />
+          <label htmlFor="import-file-input" className="secondary-btn" style={{ cursor: 'pointer', display: 'inline-block' }}>
+            Choose File
+          </label>
+          <span className="text-muted" style={{ marginLeft: '0.75rem', fontSize: '0.85rem' }}>
+            {importFile ? importFile.name : 'No file selected'}
+          </span>
+        </div>
+
+        {/* Strategy Selection */}
+        <div style={{ marginBottom: '1rem' }}>
+          <p style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.75rem' }}>Import Strategy:</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            {Object.entries(strategyLabels).map(([key, info]) => (
+              <label key={key} className="dm-radio-label" style={{ borderColor: importStrategy === key ? info.color : 'transparent' }}>
+                <input 
+                  type="radio" 
+                  name="import-strategy" 
+                  value={key} 
+                  checked={importStrategy === key} 
+                  onChange={() => setImportStrategy(key)} 
+                />
+                <div>
+                  <span style={{ fontWeight: 500, color: 'var(--text-light)' }}>{info.name}</span>
+                  <span className="text-muted" style={{ fontSize: '0.75rem', display: 'block' }}>{info.desc}</span>
+                </div>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <button 
+          className="primary-btn" 
+          onClick={handleImport} 
+          disabled={!importFile || importing}
+          style={{ opacity: (!importFile || importing) ? 0.5 : 1 }}
+        >
+          {importing ? 'Importing...' : 'Execute Import'}
+        </button>
+      </div>
+
+      {/* --- REVERT SECTION --- */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <h4 style={{ color: 'var(--primary)', marginBottom: '0.25rem' }}>⏪ Revert Database</h4>
+        <p className="text-muted" style={{ fontSize: '0.8rem', marginBottom: '1rem' }}>Restore your database to a previous state using an available backup.</p>
+
+        {backups.length === 0 ? (
+          <p className="text-muted" style={{ fontSize: '0.85rem', fontStyle: 'italic' }}>No backups available yet. Backups are created automatically when you make changes or perform imports.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {backups.map((backup) => (
+              <div key={backup.type} className="dm-backup-card">
+                <div style={{ flex: 1 }}>
+                  <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>{backup.label}</p>
+                  <p className="text-muted" style={{ fontSize: '0.75rem' }}>
+                    {new Date(backup.timestamp).toLocaleString()} — {backup.size_display}
+                  </p>
+                </div>
+                {confirmRevert === backup.type ? (
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#ef4444', fontWeight: 500 }}>Are you sure?</span>
+                    <button 
+                      className="secondary-btn" 
+                      style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', background: '#ef4444', color: '#fff', border: 'none' }} 
+                      onClick={() => handleRevert(backup.type)}
+                      disabled={reverting}
+                    >
+                      {reverting ? '...' : 'Yes, Revert'}
+                    </button>
+                    <button 
+                      className="secondary-btn" 
+                      style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }} 
+                      onClick={() => setConfirmRevert(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button 
+                    className="secondary-btn" 
+                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.8rem' }}
+                    onClick={() => setConfirmRevert(backup.type)}
+                  >
+                    Revert
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

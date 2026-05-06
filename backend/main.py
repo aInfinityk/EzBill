@@ -246,6 +246,81 @@ def delete_client(client_id: str):
         raise HTTPException(status_code=404, detail="Client not found.")
     return {"status": "success"}
 
+# --- Database Management ---
+
+@app.get("/api/database/backups")
+def list_backups():
+    """Returns metadata about available backup files."""
+    return database.get_available_backups()
+
+@app.get("/api/database/export")
+def export_database(tables: str = "settings,clients,dispatch_history"):
+    """Exports selected tables as a downloadable JSON file."""
+    from fastapi.responses import Response
+    table_list = [t.strip() for t in tables.split(",") if t.strip()]
+    if not table_list:
+        raise HTTPException(status_code=400, detail="No tables specified for export.")
+    
+    data = database.export_tables(table_list)
+    json_bytes = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+    
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"CommandCenter_Backup_{timestamp}.json"
+    
+    return Response(
+        content=json_bytes,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+@app.post("/api/database/import")
+async def import_database(
+    file: UploadFile = File(...),
+    strategy: str = Form("overwrite"),
+):
+    """Imports data from a JSON backup file into the database."""
+    # Validate file type
+    if not file.filename.endswith(".json"):
+        raise HTTPException(status_code=400, detail="Only .json backup files are accepted.")
+    
+    # Read and parse the file
+    try:
+        content = await file.read()
+        data = json.loads(content.decode("utf-8"))
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="File contains invalid JSON.")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to read file: {str(e)}")
+    
+    # Validate structure before importing
+    valid, error, detected_tables = database.validate_import_data(data)
+    if not valid:
+        raise HTTPException(status_code=400, detail=error)
+    
+    # Execute import
+    success, message, details = database.import_tables(data, strategy)
+    if not success:
+        raise HTTPException(status_code=500, detail=message)
+    
+    return {
+        "status": "success",
+        "message": message,
+        "details": details,
+    }
+
+@app.post("/api/database/revert")
+def revert_database(data: dict = Body(...)):
+    """Reverts the database to a previous backup."""
+    backup_type = data.get("backup_type", "pre_import")
+    if backup_type not in ("pre_import", "continuous"):
+        raise HTTPException(status_code=400, detail="Invalid backup type. Use 'pre_import' or 'continuous'.")
+    
+    success, message = database.restore_backup(backup_type)
+    if not success:
+        raise HTTPException(status_code=404, detail=message)
+    
+    return {"status": "success", "message": message}
+
 @app.post("/api/split-pdf")
 async def split_pdf(files: List[UploadFile] = File(...)):
     split_dir = os.path.join(TEMP_DIR, "split_output")
