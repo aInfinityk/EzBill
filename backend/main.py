@@ -363,25 +363,32 @@ def list_backups():
     """Returns metadata about available backup files."""
     return database.get_available_backups()
 
-@app.get("/api/database/export")
-def export_database(tables: str = "settings,clients,dispatch_history"):
-    """Exports selected tables as a downloadable JSON file."""
-    from fastapi.responses import Response
+@app.post("/api/database/export")
+def export_database(data: dict = Body(...)):
+    """Exports selected tables and saves them to the designated local path."""
+    tables = data.get("tables", "settings,clients,dispatch_history")
     table_list = [t.strip() for t in tables.split(",") if t.strip()]
     if not table_list:
         raise HTTPException(status_code=400, detail="No tables specified for export.")
     
-    data = database.export_tables(table_list)
-    json_bytes = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+    # Resolve save path from settings
+    settings = database.get_settings() or {}
+    save_path = settings.get("save_path", "").strip()
+    if not save_path or not os.path.isdir(save_path):
+        save_path = os.path.join(os.path.expanduser('~'), 'Downloads')
     
+    # Generate backup content
+    export_data = database.export_tables(table_list)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"CommandCenter_Backup_{timestamp}.json"
+    full_path = os.path.join(save_path, filename)
     
-    return Response(
-        content=json_bytes,
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
-    )
+    try:
+        with open(full_path, "w", encoding="utf-8") as f:
+            json.dump(export_data, f, indent=2, ensure_ascii=False)
+        return {"status": "success", "saved_path": full_path, "message": f"Exported to {filename}"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save export: {str(e)}")
 
 @app.post("/api/database/import")
 async def import_database(

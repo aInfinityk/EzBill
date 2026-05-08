@@ -318,6 +318,7 @@ function DataManagementPanel({ onStatus, onRefresh }) {
   const [backups, setBackups] = useState([]);
   const [confirmRevert, setConfirmRevert] = useState(null);
   const [reverting, setReverting] = useState(false);
+  const [lastExportPath, setLastExportPath] = useState('');
 
   useEffect(() => {
     fetchBackups();
@@ -334,24 +335,41 @@ function DataManagementPanel({ onStatus, onRefresh }) {
   };
 
   // --- EXPORT ---
-  const handleExport = () => {
+  const handleExport = async () => {
     const selected = Object.entries(exportTables).filter(([_, v]) => v).map(([k]) => k);
     if (selected.length === 0) {
       onStatus('Please select at least one data category to export.', 'error');
       return;
     }
     onStatus('Preparing export...', 'loading');
-    const url = `${API_BASE}/database/export?tables=${selected.join(',')}`;
     
-    // Use a hidden anchor to trigger native browser download
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    
-    onStatus('Export download started.', 'success');
+    try {
+      const res = await fetch(`${API_BASE}/database/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tables: selected.join(',') })
+      });
+      
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Export failed.');
+      
+      setLastExportPath(data.saved_path);
+      onStatus(`Export saved to: ${data.saved_path.split(/[\\/]/).pop()}`, 'success');
+    } catch (err) {
+      onStatus(err.message || 'Export failed.', 'error');
+    }
+  };
+
+  const handleOpenFolder = async (path) => {
+    try {
+      await fetch(`${API_BASE}/open-folder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path })
+      });
+    } catch (err) {
+      console.error("Failed to open directory", err);
+    }
   };
 
   // --- IMPORT ---
@@ -448,6 +466,18 @@ function DataManagementPanel({ onStatus, onRefresh }) {
             </label>
           ))}
         </div>
+
+        {lastExportPath && (
+          <div className="animate-fade-in" style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+             <button 
+               className="secondary-btn" 
+               style={{ width: '100%', fontSize: '0.8rem', padding: '0.6rem' }}
+               onClick={() => handleOpenFolder(lastExportPath)}
+             >
+               📂 Show Backup in Explorer
+             </button>
+          </div>
+        )}
       </div>
 
       {/* --- IMPORT SECTION --- */}
