@@ -1195,3 +1195,56 @@ select option {
   margin-left: 0;
   padding: 0;
 }
+
+/* ============================================
+   PREMIUM TOGGLE SWITCH
+   ============================================ */
+.switch-container {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 22px;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 22px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+
+.switch:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.switch::before {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  top: 2px;
+  left: 2px;
+  background: white;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.switch:checked::before {
+  transform: translateX(22px);
+}
+
+.switch:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.switch:focus {
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.3);
+}

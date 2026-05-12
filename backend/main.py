@@ -76,9 +76,50 @@ app.add_middleware(
 
 # --- Helper Logic ---
 
+def extract_name_from_pdf(pdf_file_obj):
+    """
+    Attempts to find the recipient's name from a Tally-exported PDF.
+    Logic: Search for "Buyer" and take the next valid line.
+    """
+    try:
+        reader = PdfReader(pdf_file_obj)
+        if not reader.pages:
+            return None
+        
+        # Scan first page for header
+        text = reader.pages[0].extract_text()
+        if not text:
+            return None
+            
+        lines = text.split('\n')
+        for i, line in enumerate(lines):
+            # Search for 'Buyer' anchor
+            if "Buyer" in line:
+                # Look at immediate following lines
+                for offset in range(1, 4):
+                    if i + offset < len(lines):
+                        candidate = lines[i + offset].strip()
+                        # Simple heuristics to avoid address lines or metadata lines
+                        if candidate and "Invoice No" not in candidate and "GSTIN" not in candidate and "Consignee" not in candidate:
+                            return candidate
+        return None
+    except:
+        return None
+
 def get_smtp_host(email):
     domain = email.split('@')[-1].lower()
     return SMTP_SERVERS.get(domain, "smtp.gmail.com")
+
+def show_error_notification(title, message):
+    """Sends a native Windows notification for critical errors."""
+    try:
+        # Escaping single quotes for PowerShell
+        safe_msg = message.replace("'", "''")
+        safe_title = title.replace("'", "''")
+        ps_cmd = f"powershell -Command \"$t='{safe_title}';$m='{safe_msg}';[reflection.assembly]::loadwithpartialname('System.Windows.Forms');$i=[System.Windows.Forms.ToolTipIcon]::Error;$g=New-Object System.Windows.Forms.NotifyIcon;$g.Icon=[System.Drawing.Icon]::ExtractAssociatedIcon((Get-Process -id $pid).Path);$g.Visible=$true;$g.ShowBalloonTip(5000,$t,$m,$i)\""
+        subprocess.Popen(ps_cmd, shell=True)
+    except:
+        pass
 
 def emit_status(task_id: str, progress: int, status: str):
     """Safely multicasts progress to all connected frontend clients."""
@@ -444,6 +485,17 @@ def revert_database(data: dict = Body(...)):
 def get_dispatch_history(limit: int = 100, offset: int = 0):
     return database.get_history(limit, offset)
 
+@app.post("/api/analyze-pdf")
+async def analyze_pdf(file: UploadFile = File(...)):
+    """Extracts suggested recipient name from a PDF invoice."""
+    try:
+        content = await file.read()
+        pdf_io = io.BytesIO(content)
+        name = extract_name_from_pdf(pdf_io)
+        return {"suggested_name": name}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/api/split-pdf")
 async def split_pdf(files: List[UploadFile] = File(...)):
     split_dir = os.path.join(TEMP_DIR, "split_output")
@@ -455,14 +507,42 @@ async def split_pdf(files: List[UploadFile] = File(...)):
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
             
+    used_names = {} # Track duplicates for multi-page scenarios
+
     for file in files:
         file_path = await save_upload_file(file, TEMP_DIR)
         reader = PdfReader(file_path)
         base_filename = os.path.splitext(os.path.basename(file_path))[0]
+        
         for i, page in enumerate(reader.pages):
             writer = PdfWriter()
             writer.add_page(page)
-            out_path = os.path.join(split_dir, f"{base_filename}_page_{i+1:03d}.pdf")
+            
+            # --- Smart Naming Logic ---
+            page_text = page.extract_text()
+            extracted_name = None
+            if page_text:
+                page_lines = page_text.split('\n')
+                for idx, line in enumerate(page_lines):
+                    if "Buyer" in line and idx + 1 < len(page_lines):
+                        extracted_name = page_lines[idx+1].strip()
+                        # Clean name (alphanumeric + safe chars)
+                        extracted_name = "".join([c for c in extracted_name if c.isalnum() or c in (' ', '-', '_')]).strip()
+                        if not extracted_name or "Invoice" in extracted_name or "GSTIN" in extracted_name:
+                            extracted_name = None
+                        break
+            
+            if extracted_name:
+                if extracted_name in used_names:
+                    used_names[extracted_name] += 1
+                    output_filename = f"{extracted_name}_{used_names[extracted_name]}.pdf"
+                else:
+                    used_names[extracted_name] = 1
+                    output_filename = f"{extracted_name}.pdf"
+            else:
+                output_filename = f"{base_filename}_page_{i+1:03d}.pdf"
+            
+            out_path = os.path.join(split_dir, output_filename)
             with open(out_path, "wb") as f:
                 writer.write(f)
             
@@ -555,7 +635,12 @@ def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bil
         )
         
     except Exception as e:
-        emit_status(task_id, -1, f"Error: {str(e)}")
+        error_msg = str(e)
+        emit_status(task_id, -1, f"Error: {error_msg}")
+        
+        # Native System Notification (Error Only)
+        show_error_notification("Dispatch Failed", f"To: {receiver_name}\nError: {error_msg}")
+        
         # Log failure to dispatch history
         database.log_dispatch(
             task_id=task_id, sender_email=sender.get("email", ""),

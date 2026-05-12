@@ -205,6 +205,36 @@ def save_settings(settings_data: dict):
     trigger_continuous_backup()
 
 
+def get_setting(key: str):
+    """Returns a specific setting value (auto-parsed if JSON)."""
+    conn = _get_conn()
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        if not row:
+            return None
+        val = row["value"]
+        try:
+            return json.loads(val)
+        except:
+            return val
+    finally:
+        conn.close()
+
+def save_setting(key: str, value):
+    """Saves a specific key-value pair to the settings table."""
+    conn = _get_conn()
+    try:
+        if not isinstance(value, str):
+            value = json.dumps(value)
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+            (key, value)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # ============================================================
 #  CLIENT REGISTRY CRUD
 # ============================================================

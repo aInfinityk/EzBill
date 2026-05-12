@@ -58,14 +58,23 @@ export default function Settings({ settings, onStatus, onRefresh }) {
   const addMasterTemplate = () => {
     const newDraft = { ...draft };
     const id = "template_" + Date.now();
-    newDraft.master_bill_types.push({ id, name: 'New Service Profile', subject: 'Invoicing - {company}', body: 'Dear {name},' });
+    // Place at the top
+    newDraft.master_bill_types.unshift({ 
+      id, 
+      name: 'New Service Profile', 
+      subject: 'Invoicing - {company}', 
+      body: 'Dear {name},',
+      _isNew: true // Flag for focus
+    });
     setDraft(newDraft);
   };
 
   const removeMasterTemplate = (index) => {
-    const newDraft = { ...draft };
-    newDraft.master_bill_types.splice(index, 1);
-    setDraft(newDraft);
+    if (window.confirm("Are you sure you want to permanently remove this template? This action cannot be undone.")) {
+      const newDraft = { ...draft };
+      newDraft.master_bill_types.splice(index, 1);
+      setDraft(newDraft);
+    }
   };
 
   const updateSender = (index, field, value) => {
@@ -76,14 +85,23 @@ export default function Settings({ settings, onStatus, onRefresh }) {
 
   const addSender = () => {
     const newDraft = { ...draft };
-    newDraft.senders.push({ id: "sender_" + Date.now(), email: '', app_password: '', company_name: '', assigned_template_ids: [] });
+    newDraft.senders.unshift({ 
+      id: "sender_" + Date.now(), 
+      email: '', 
+      app_password: '', 
+      company_name: '', 
+      assigned_template_ids: [],
+      _isNew: true // Flag for focus
+    });
     setDraft(newDraft);
   };
 
   const removeSender = (index) => {
-    const newDraft = { ...draft };
-    newDraft.senders.splice(index, 1);
-    setDraft(newDraft);
+    if (window.confirm("Are you sure you want to delete this sender profile? This will also remove its associated dispatch settings.")) {
+      const newDraft = { ...draft };
+      newDraft.senders.splice(index, 1);
+      setDraft(newDraft);
+    }
   };
 
   const assignTemplate = (senderIndex, templateId) => {
@@ -167,7 +185,13 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                     <div className="grid-2 mt-2">
                         <div className="form-group">
                             <label>Display Name</label>
-                            <input type="text" value={sender.company_name} onChange={(e) => updateSender(sIdx, 'company_name', e.target.value)} />
+                            <input 
+                              type="text" 
+                              autoFocus={sender._isNew} 
+                              value={sender.company_name} 
+                              onChange={(e) => updateSender(sIdx, 'company_name', e.target.value)} 
+                              onFocus={() => { if(sender._isNew) delete sender._isNew }}
+                            />
                         </div>
                         <div className="form-group">
                             <label>SMTP Email Address</label>
@@ -239,15 +263,44 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                           <button className="icon-btn" style={{ position: 'absolute', top: '0.5rem', right: '0.5rem' }} onClick={() => removeMasterTemplate(idx)}>❌</button>
                           <div className="form-group">
                               <label style={{ fontSize: '0.7rem' }}>Package Identifier</label>
-                              <input type="text" style={{ padding: '0.4rem' }} value={template.name} onChange={(e) => updateMasterTemplate(idx, 'name', e.target.value)} />
+                              <input 
+                                type="text" 
+                                autoFocus={template._isNew}
+                                style={{ padding: '0.4rem' }} 
+                                value={template.name} 
+                                onChange={(e) => updateMasterTemplate(idx, 'name', e.target.value)} 
+                                onFocus={() => { if(template._isNew) delete template._isNew }}
+                              />
                           </div>
                           <div className="form-group">
                               <label style={{ fontSize: '0.7rem' }}>Subject Header (Supports placeholders)</label>
                               <input type="text" style={{ padding: '0.4rem' }} value={template.subject} onChange={(e) => updateMasterTemplate(idx, 'subject', e.target.value)} />
                           </div>
                           <div className="form-group">
-                              <label style={{ fontSize: '0.7rem' }}>Email Content</label>
-                              <textarea rows="4" style={{ padding: '0.4rem', fontSize: '0.85rem' }} value={template.body} onChange={(e) => updateMasterTemplate(idx, 'body', e.target.value)} />
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                                <span style={{ fontSize: '0.7rem', fontWeight: 500, color: 'var(--text-muted)' }}>Email Content</span>
+                                <div style={{ display: 'flex', gap: '0.4rem', pointerEvents: 'none' }}>
+                                  <button 
+                                    type="button" 
+                                    className="icon-btn" 
+                                    title="Insert Client Name" 
+                                    onClick={(e) => { e.stopPropagation(); updateMasterTemplate(idx, 'body', template.body + '{name}'); }} 
+                                    style={{ width: 'auto', display: 'inline-flex', fontSize: '0.6rem', padding: '3px 8px', background: 'rgba(139, 92, 246, 0.15)', borderRadius: '4px', color: 'var(--primary)', border: '1px solid rgba(139, 92, 246, 0.2)', pointerEvents: 'auto' }}
+                                  >
+                                    +{'{name}'}
+                                  </button>
+                                  <button 
+                                    type="button" 
+                                    className="icon-btn" 
+                                    title="Insert My Company" 
+                                    onClick={(e) => { e.stopPropagation(); updateMasterTemplate(idx, 'body', template.body + '{company}'); }} 
+                                    style={{ width: 'auto', display: 'inline-flex', fontSize: '0.6rem', padding: '3px 8px', background: 'rgba(139, 92, 246, 0.15)', borderRadius: '4px', color: 'var(--primary)', border: '1px solid rgba(139, 92, 246, 0.2)', pointerEvents: 'auto' }}
+                                  >
+                                    +{'{company}'}
+                                  </button>
+                                </div>
+                              </div>
+                              <textarea rows="6" style={{ padding: '0.4rem', fontSize: '0.85rem', lineHeight: '1.5' }} value={template.body} onChange={(e) => updateMasterTemplate(idx, 'body', e.target.value)} placeholder="Dear {name}, please find attached..." />
                           </div>
                       </div>
                   ))}
@@ -261,10 +314,63 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               <h3>Global Preferences</h3>
               <p className="text-muted mb-2" style={{ fontSize: '0.8rem' }}>System-wide settings that affect all accounts.</p>
               
+              <div className="form-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                    <label>Launch on Startup</label>
+                    <p className="text-muted" style={{ fontSize: '0.7rem' }}>Automatically start Command Center when Windows boots.</p>
+                </div>
+                <input 
+                  type="checkbox" 
+                  className="switch"
+                  checked={draft.auto_start || false} 
+                  onChange={async (e) => {
+                    const enabled = e.target.checked;
+                    const newDraft = {...draft, auto_start: enabled};
+                    setDraft(newDraft);
+                    
+                    // 1. Update Registry (Native App)
+                    let registrySuccess = false;
+                    if (window.pywebview && window.pywebview.api) {
+                        try {
+                            registrySuccess = await window.pywebview.api.set_auto_start(enabled);
+                        } catch (err) {
+                            console.error("Registry error:", err);
+                        }
+                    }
+
+                    // 2. Immediate Status Feedback
+                    if (window.pywebview && window.pywebview.api) {
+                        if (registrySuccess) {
+                            onStatus(enabled ? "🚀 Auto-start enabled in Windows Registry." : "⏸️ Auto-start disabled.", "success");
+                        } else {
+                            onStatus("⚠️ Registry update failed. Try running as Administrator.", "error");
+                        }
+                    } else {
+                        onStatus("ℹ️ Registry control is only active in the Desktop App.", "info");
+                    }
+                  }} 
+                />
+              </div>
+
               <div className="form-group">
                 <label>Default Output Directory (PDF Processing)</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <input type="text" value={draft.save_path || ''} onChange={(e) => setDraft({...draft, save_path: e.target.value})} placeholder="C:\\Users\\Documents\\DispatchOutput" />
+                    <button 
+                      type="button" 
+                      className="secondary-btn" 
+                      style={{ whiteSpace: 'nowrap', padding: '0 1rem' }}
+                      onClick={async () => {
+                        if (window.pywebview && window.pywebview.api) {
+                          const folder = await window.pywebview.api.pick_folder();
+                          if (folder) setDraft({...draft, save_path: folder});
+                        } else {
+                          onStatus("Native folder picker is only available in the Desktop App.", "info");
+                        }
+                      }}
+                    >
+                      📁 Browse
+                    </button>
                 </div>
               </div>
 

@@ -60,16 +60,73 @@ def wait_for_server(host="127.0.0.1", port=8000, timeout=15):
     return False
 
 
+class NativeAPI:
+    """Methods exposed to the frontend via window.pywebview.api."""
+    def __init__(self, window):
+        self.window = window
+
+    def pick_folder(self):
+        """Opens a native Windows folder selection dialog."""
+        dirs = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        return dirs[0] if dirs else None
+
+    def set_auto_start(self, enabled: bool):
+        """Adds or removes the application from Windows Startup registry."""
+        import winreg
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        app_name = "CommandCenter"
+        # Only works for the compiled EXE
+        exe_path = sys.executable if getattr(sys, 'frozen', False) else None
+        if not exe_path:
+            return False
+            
+        try:
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE)
+            if enabled:
+                winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, f'"{exe_path}"')
+            else:
+                try: winreg.DeleteValue(key, app_name)
+                except: pass
+            winreg.CloseKey(key)
+            return True
+        except Exception as e:
+            print(f"Auto-start Error: {e}")
+            return False
+
 class CommandCenterApp:
     """Orchestrates the full desktop application lifecycle."""
 
     HOST = "127.0.0.1"
+    LOCK_PORT = 42069  # Shared port for instance lock
 
     def __init__(self):
         self.PORT = find_free_port()
         self.server_thread = None
         self.tray_icon = None
         self.window = None
+        self._lock_socket = None
+
+    def _check_single_instance(self):
+        """Ensure only one instance of the app is running."""
+        try:
+            self._lock_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            
+            # Windows-specific: SO_EXCLUSIVEADDRUSE ensures no other app can hijack the port
+            if os.name == 'nt':
+                # Constant value for SO_EXCLUSIVEADDRUSE is -128 or 0x80000000 depending on platform
+                # but usually we can just rely on bind() failure if REUSEADDR is NOT set.
+                pass 
+            
+            # Remove SO_REUSEADDR to ensure exclusivity on all platforms
+            # self._lock_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            
+            self._lock_socket.bind((self.HOST, self.LOCK_PORT))
+            # We don't necessarily need to listen, but it keeps the port 'busy'
+            self._lock_socket.listen(1)
+            return True
+        except:
+            # Port is already bound, meaning another instance is running
+            return False
 
     # --- Server ---
     def _start_server(self):
@@ -78,7 +135,7 @@ class CommandCenterApp:
 
     # --- Tray Icon ---
     def _create_tray(self):
-        icon_path = get_resource_path("command_center_icon.png")
+        icon_path = get_resource_path("icon.png")
         if not os.path.exists(icon_path):
             return  # Skip tray if icon is missing
 
@@ -92,6 +149,9 @@ class CommandCenterApp:
                 MenuItem("Exit", self._on_exit),
             ),
         )
+        # Clicking the tray icon itself (default action)
+        self.tray_icon.onclick = self._on_open
+        
         tray_thread = threading.Thread(target=self.tray_icon.run, daemon=True)
         tray_thread.start()
 
@@ -100,42 +160,91 @@ class CommandCenterApp:
             self.window.restore()
             self.window.show()
 
+    def _on_closing(self):
+        """Intercepts window close to hide to tray instead."""
+        # Save window state before hiding
+        try:
+            # We use try/except because if window is destroyed or in a weird state, 
+            # accessing these properties might fail.
+            width = self.window.width
+            height = self.window.height
+            x = self.window.x
+            y = self.window.y
+            
+            # Don't save if it's minimized (x/y might be -32000 on some Windows versions)
+            if x is not None and x > -10000:
+                state = {
+                    "width": width,
+                    "height": height,
+                    "x": x,
+                    "y": y
+                }
+                database.save_setting("window_state", state)
+        except Exception as e:
+            print(f"Window State Save Error: {e}")
+
+        self.window.hide()
+        return False # Prevents window destruction
+
     def _on_exit(self, icon=None, item=None):
+        """Fully terminate the application."""
         if self.tray_icon:
             self.tray_icon.stop()
         if self.window:
+            # We destroy instead of hide to allow full shutdown
             self.window.destroy()
+        if self._lock_socket:
+            self._lock_socket.close()
         os._exit(0)
 
     # --- Main Loop ---
     def run(self):
-        # 1. Initialize database
+        # 1. Single Instance Check (Ensures only one Command Center is open)
+        if not self._check_single_instance():
+            print("[INFO] Another instance is already running. Exiting.")
+            # We don't use sys.exit here because we want a clean background exit
+            os._exit(0)
+
+        # 2. Initialize database
         database.init_db()
 
-        # 2. Start FastAPI in a daemon thread
+        # 3. Start FastAPI in a daemon thread
         self.server_thread = threading.Thread(target=self._start_server, daemon=True)
         self.server_thread.start()
 
-        # 3. Wait for server to be ready before opening the window
+        # 4. Wait for server
         if not wait_for_server(self.HOST, self.PORT):
-            print("[FATAL] Server failed to start within timeout.")
+            print("[FATAL] Server failed to start.")
             os._exit(1)
 
-        # 4. System tray
+        # 5. System tray
         self._create_tray()
 
-        # 5. Open native window (blocks until closed)
+        # 6. Open native window
+        api = NativeAPI(None)
+        
+        # Load last window state
+        saved_state = database.get_setting("window_state") or {"width": 1280, "height": 860, "x": None, "y": None}
+        
         self.window = webview.create_window(
             "Command Center",
             f"http://{self.HOST}:{self.PORT}",
-            width=1280,
-            height=860,
+            width=saved_state.get("width", 1280),
+            height=saved_state.get("height", 860),
+            x=saved_state.get("x"),
+            y=saved_state.get("y"),
             min_size=(900, 600),
             background_color="#0f172a",
+            js_api=api
         )
+        api.window = self.window
+        
+        # Register the closing event handler
+        self.window.events.closing += self._on_closing
+        
         webview.start()
 
-        # Window closed — shut down gracefully
+        # Shutdown
         self._on_exit()
 
 

@@ -110,9 +110,27 @@ export default function BillSender({ settings, onStatus, isActive }) {
   };
 
   // --- File handling ---
-  const addFiles = (newFiles) => {
+  const addFiles = async (newFiles) => {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
-    if (pdfs.length > 0) setFiles(prev => [...prev, ...pdfs]);
+    if (pdfs.length > 0) {
+      setFiles(prev => [...prev, ...pdfs]);
+      
+      // Auto-extract name if field is empty
+      if (!receiverName && !loading) {
+        const formData = new FormData();
+        formData.append('file', pdfs[0]);
+        try {
+          const res = await fetch('/api/analyze-pdf', { method: 'POST', body: formData });
+          const data = await res.json();
+          if (data.suggested_name) {
+            handleNameChange(data.suggested_name);
+            onStatus(`Detected client: ${data.suggested_name}`, 'info');
+          }
+        } catch (err) {
+          console.error("Auto-extraction failed", err);
+        }
+      }
+    }
   };
 
   const handleDrop = (e) => {
