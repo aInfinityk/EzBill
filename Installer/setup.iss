@@ -63,6 +63,8 @@ begin
 end;
 
 function InitializeUninstall(): Boolean;
+var
+  ResultCode: Integer;
 begin
   Result := True;
   if IsAppRunning() then
@@ -82,6 +84,3 @@ begin
     end;
   end;
 end;
-
-var
-  ResultCode: Integer;
