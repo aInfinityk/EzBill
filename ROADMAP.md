@@ -60,6 +60,7 @@
 - [X] **Deletion Guards**: Confirmation dialogs for Senders, Templates, and bulk client delete.
 - [X] **Auto-Focus**: New items appear at top and auto-focus for immediate editing.
 - [X] **Group Support**: `group_of` field on clients, mapped during CSV import, displayed in Registry and Import Preview, used for smart PDF naming (`Group_BuyerName`).
+- [X] **Interactive Client Update Prompt**: Detects changes (Email, Phone, Group, CC) for existing Registry entities on invoice dispatch and offers a selective update checklist (with Append/Replace/Skip strategies for CC emails).
 
 ---
 
