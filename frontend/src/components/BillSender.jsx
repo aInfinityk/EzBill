@@ -19,6 +19,11 @@ export default function BillSender({ settings, onStatus, isActive }) {
   const [manualBody, setManualBody] = useState('');
   const [isCustomized, setIsCustomized] = useState(false);
   const [stampOverride, setStampOverride] = useState('auto');
+  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
+  const [diffData, setDiffData] = useState(null);
+  const [ccAction, setCcAction] = useState('append');
+  const [updateFields, setUpdateFields] = useState({ email: true, phone: true, group_of: true });
+  const [existingClientRecord, setExistingClientRecord] = useState(null);
   const fileInputRef = useRef(null);
 
   // Registry + Autocomplete state
@@ -215,6 +220,45 @@ export default function BillSender({ settings, onStatus, isActive }) {
       return;
     }
 
+    const normName = receiverName.trim().toLowerCase();
+    const existing = registry.find(c => c.name.toLowerCase() === normName);
+
+    if (existing) {
+      // Check for differences
+      const diffs = {};
+      let hasDiff = false;
+
+      if (receiverEmail.trim() && receiverEmail.trim().toLowerCase() !== (existing.email || '').toLowerCase()) {
+        diffs.email = { old: existing.email, new: receiverEmail.trim() };
+        hasDiff = true;
+      }
+      if (phone.trim() && phone.trim() !== (existing.phone || '')) {
+        diffs.phone = { old: existing.phone, new: phone.trim() };
+        hasDiff = true;
+      }
+      if (groupFilter.trim() && groupFilter.trim().toLowerCase() !== (existing.group_of || '').toLowerCase()) {
+        diffs.group_of = { old: existing.group_of, new: groupFilter.trim() };
+        hasDiff = true;
+      }
+      if (ccEmail.trim() && ccEmail.trim().toLowerCase() !== (existing.cc || '').toLowerCase()) {
+        diffs.cc = { old: existing.cc, new: ccEmail.trim() };
+        hasDiff = true;
+      }
+
+      if (hasDiff) {
+        setExistingClientRecord(existing);
+        setDiffData(diffs);
+        setUpdateFields({
+          email: !!diffs.email,
+          phone: !!diffs.phone,
+          group_of: !!diffs.group_of
+        });
+        setCcAction(diffs.cc ? 'append' : 'skip');
+        setShowUpdatePrompt(true);
+        return;
+      }
+    }
+
     // Check if client exists in registry
     const isKnown = registry.some(c =>
       c.name.toLowerCase() === receiverName.trim().toLowerCase() &&
@@ -230,6 +274,64 @@ export default function BillSender({ settings, onStatus, isActive }) {
     } else {
       performDispatch();
     }
+  };
+
+  const handleExecuteUpdateAndDispatch = async () => {
+    if (!existingClientRecord) return;
+    
+    // Prepare updated record payload
+    const updated = { ...existingClientRecord };
+    
+    if (diffData.email && updateFields.email) {
+      updated.email = diffData.email.new;
+    }
+    if (diffData.phone && updateFields.phone) {
+      updated.phone = diffData.phone.new;
+    }
+    if (diffData.group_of && updateFields.group_of) {
+      updated.group_of = diffData.group_of.new;
+    }
+    
+    if (diffData.cc) {
+      if (ccAction === 'replace') {
+        updated.cc = diffData.cc.new;
+      } else if (ccAction === 'append') {
+        const existingCCs = existingClientRecord.cc ? existingClientRecord.cc.split(',').map(s => s.trim()) : [];
+        const newCCs = diffData.cc.new.split(',').map(s => s.trim());
+        const mergedCCs = [...new Set([...existingCCs, ...newCCs])].filter(Boolean).join(', ');
+        updated.cc = mergedCCs;
+      }
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/registry/${existingClientRecord.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated)
+      });
+      const data = await res.json();
+      if (data.status === 'success') {
+        onStatus('Registry record updated successfully.', 'success');
+        // Refresh local registry
+        const rRes = await fetch(`${API_BASE}/registry`);
+        const rData = await rRes.json();
+        setRegistry(Array.isArray(rData) ? rData : []);
+      }
+    } catch (err) {
+      onStatus('Failed to update registry record.', 'error');
+    }
+
+    setShowUpdatePrompt(false);
+    setDiffData(null);
+    setExistingClientRecord(null);
+    performDispatch();
+  };
+
+  const handleSkipUpdateAndDispatch = () => {
+    setShowUpdatePrompt(false);
+    setDiffData(null);
+    setExistingClientRecord(null);
+    performDispatch();
   };
 
   const handleSaveAndDispatch = async () => {
@@ -639,6 +741,96 @@ export default function BillSender({ settings, onStatus, isActive }) {
             <div className="confirm-actions">
               <button className="secondary-btn" onClick={handleSkipAndDispatch}>Skip & Send</button>
               <button className="primary-btn" style={{ width: 'auto' }} onClick={handleSaveAndDispatch}>Save & Send</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Update Client Registry Details Modal */}
+      {showUpdatePrompt && diffData && (
+        <div className="modal-overlay" onClick={handleSkipUpdateAndDispatch}>
+          <div className="modal-form glass-panel animate-fade-in" style={{ maxWidth: '540px' }} onClick={e => e.stopPropagation()}>
+            <div className="confirm-icon" style={{ fontSize: '2.5rem', marginBottom: '1rem', textAlign: 'center' }}>🔄</div>
+            <h3 style={{ textAlign: 'center', marginBottom: '0.5rem' }}>Update Registry Records?</h3>
+            <p className="text-muted" style={{ margin: '0.5rem 0 1.5rem', fontSize: '0.85rem', lineHeight: 1.5, textAlign: 'center' }}>
+              We detected changes for existing client <strong style={{ color: 'var(--text-light)' }}>{receiverName}</strong>. 
+              Select which details to sync to the Registry:
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
+              {diffData.email && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+                  <div style={{ flex: 1 }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>Email Address</span>
+                    <span style={{ fontSize: '0.8rem', textDecoration: 'line-through', opacity: 0.5 }}>{diffData.email.old || '—'}</span>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--primary)', marginLeft: '0.5rem' }}>➔ {diffData.email.new}</span>
+                  </div>
+                  <input 
+                    type="checkbox" 
+                    checked={updateFields.email} 
+                    onChange={e => setUpdateFields(prev => ({ ...prev, email: e.target.checked }))} 
+                  />
+                </div>
+              )}
+
+              {diffData.phone && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+                  <div style={{ flex: 1 }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>Phone Number</span>
+                    <span style={{ fontSize: '0.8rem', textDecoration: 'line-through', opacity: 0.5 }}>{diffData.phone.old || '—'}</span>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--primary)', marginLeft: '0.5rem' }}>➔ {diffData.phone.new}</span>
+                  </div>
+                  <input 
+                    type="checkbox" 
+                    checked={updateFields.phone} 
+                    onChange={e => setUpdateFields(prev => ({ ...prev, phone: e.target.checked }))} 
+                  />
+                </div>
+              )}
+
+              {diffData.group_of && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+                  <div style={{ flex: 1 }}>
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>Group / Parent</span>
+                    <span style={{ fontSize: '0.8rem', textDecoration: 'line-through', opacity: 0.5 }}>{diffData.group_of.old || '—'}</span>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--primary)', marginLeft: '0.5rem' }}>➔ {diffData.group_of.new}</span>
+                  </div>
+                  <input 
+                    type="checkbox" 
+                    checked={updateFields.group_of} 
+                    onChange={e => setUpdateFields(prev => ({ ...prev, group_of: e.target.checked }))} 
+                  />
+                </div>
+              )}
+
+              {diffData.cc && (
+                <div style={{ background: 'rgba(255,255,255,0.02)', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>CC Email (Carbon Copy)</span>
+                  <div style={{ marginBottom: '0.5rem' }}>
+                    <span style={{ fontSize: '0.8rem', textDecoration: 'line-through', opacity: 0.5 }}>{diffData.cc.old || '—'}</span>
+                    <span style={{ fontSize: '0.85rem', color: 'var(--primary)', marginLeft: '0.5rem' }}>➔ {diffData.cc.new}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                    <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer' }}>
+                      <input type="radio" name="ccAction" value="append" checked={ccAction === 'append'} onChange={() => setCcAction('append')} />
+                      Append
+                    </label>
+                    <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer' }}>
+                      <input type="radio" name="ccAction" value="replace" checked={ccAction === 'replace'} onChange={() => setCcAction('replace')} />
+                      Replace
+                    </label>
+                    <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem', cursor: 'pointer' }}>
+                      <input type="radio" name="ccAction" value="skip" checked={ccAction === 'skip'} onChange={() => setCcAction('skip')} />
+                      Keep Existing
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="modal-actions" style={{ justifyContent: 'flex-end', gap: '0.75rem' }}>
+              <button className="secondary-btn" onClick={handleSkipUpdateAndDispatch}>Skip Update & Send</button>
+              <button className="primary-btn" style={{ width: 'auto' }} onClick={handleExecuteUpdateAndDispatch}>Update & Send</button>
             </div>
           </div>
         </div>

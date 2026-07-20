@@ -107,7 +107,7 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 | Database Layer     | `backend/database.py`                          | 711 lines  |
 | Desktop Launcher   | `backend/launcher.py`                          | 253 lines  |
 | Design System      | `frontend/src/index.css`                       | 1347 lines |
-| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 631 lines  |
+| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 840 lines  |
 | Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 611 lines  |
 | Settings UI        | `frontend/src/components/Settings.jsx`         | 848 lines  |
 | Build Script       | `Installer/build.py`                           | 179 lines  |
