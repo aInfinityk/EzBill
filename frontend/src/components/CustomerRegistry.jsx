@@ -6,11 +6,14 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
   const [clients, setClients] = useState([]);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const [newClient, setNewClient] = useState({ name: '', email: '', cc: '', phone: '' });
+  const [newClient, setNewClient] = useState({ name: '', email: '', cc: '', phone: '', group_of: '' });
   const [loading, setLoading] = useState(true);
   const [editingClient, setEditingClient] = useState(null);
+  const [deletingClient, setDeletingClient] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [importPreview, setImportPreview] = useState(null);
   const [importOptions, setImportOptions] = useState({ extractNames: true, duplicateAction: 'skip' });
+  const [importSearch, setImportSearch] = useState('');
   const nameRef = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -40,7 +43,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       const data = await res.json();
       if (data.status === 'success') {
         onStatus(`${newClient.name} added to registry.`, 'success');
-        setNewClient({ name: '', email: '', cc: '', phone: '' });
+        setNewClient({ name: '', email: '', cc: '', phone: '', group_of: '' });
         setShowModal(false);
         fetchClients();
       }
@@ -104,7 +107,8 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
         name: finalName,
         email: record.original_email,
         cc: record.cc,
-        phone: record.phone
+        phone: record.phone,
+        group_of: record.group_of
       };
       
       if (record.status === 'duplicate') {
@@ -149,6 +153,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
     try {
       await fetch(`${API_BASE}/registry/${client.id}`, { method: 'DELETE' });
       onStatus(`${client.name} removed.`, 'success');
+      setDeletingClient(null);
       fetchClients();
     } catch {
       onStatus('Failed to delete client.', 'error');
@@ -178,9 +183,70 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
     }
   };
 
+  const toggleSelection = (id) => {
+    setSelectedIds(prev => 
+      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === filtered.length && filtered.length > 0) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filtered.map(c => c.id));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected clients?`)) return;
+
+    try {
+      const res = await fetch(`${API_BASE}/registry/batch-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedIds })
+      });
+      const data = await res.json();
+      if (data.status === 'success') {
+        onStatus(`Successfully deleted ${data.deleted_count} clients.`, 'success');
+        setSelectedIds([]);
+        fetchClients();
+      }
+    } catch {
+      onStatus('Failed to perform bulk deletion.', 'error');
+    }
+  };
+
+  const exportSelected = () => {
+    if (selectedIds.length === 0) return;
+    const selectedClients = clients.filter(c => selectedIds.includes(c.id));
+    
+    const headers = ['Name', 'Group', 'Email', 'CC', 'Phone', 'Added At'];
+    const rows = selectedClients.map(c => [
+      c.name,
+      c.group_of || '',
+      c.email || '',
+      c.cc || '',
+      c.phone || '',
+      c.added_at || ''
+    ]);
+    
+    const csvContent = [headers, ...rows].map(r => r.map(cell => `"${cell}"`).join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `registry_export_${new Date().toISOString().slice(0,10)}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const filtered = clients.filter(c => {
     const q = search.toLowerCase();
-    return c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q) || (c.cc || '').toLowerCase().includes(q) || (c.phone || '').includes(q);
+    return c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q) || (c.cc || '').toLowerCase().includes(q) || (c.phone || '').includes(q) || (c.group_of || '').toLowerCase().includes(q);
   });
 
   return (
@@ -205,7 +271,21 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
             <button className="search-clear" onClick={() => setSearch('')}>✕</button>
           )}
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          {selectedIds.length > 0 && (
+            <div className="bulk-actions animate-fade-in" style={{ display: 'flex', gap: '0.5rem', marginRight: '0.5rem', paddingRight: '0.5rem', borderRight: '1px solid rgba(255,255,255,0.1)' }}>
+              <button 
+                className="secondary-btn" 
+                onClick={handleBulkDelete} 
+                style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.2)', color: '#ef4444' }}
+              >
+                🗑 Delete ({selectedIds.length})
+              </button>
+              <button className="secondary-btn" onClick={exportSelected}>
+                📤 Export
+              </button>
+            </div>
+          )}
           <input 
             type="file" 
             accept=".csv" 
@@ -213,10 +293,10 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
             style={{ display: 'none' }} 
             onChange={handleFileUpload} 
           />
-          <button className="secondary-btn" style={{ padding: '0.75rem 1rem' }} onClick={() => fileInputRef.current?.click()}>
+          <button className="secondary-btn" onClick={() => fileInputRef.current?.click()}>
             📥 Import CSV
           </button>
-          <button className="primary-btn" style={{ width: 'auto', padding: '0.75rem 1.5rem' }} onClick={() => setShowModal(true)}>
+          <button className="primary-btn" style={{ width: 'auto' }} onClick={() => setShowModal(true)}>
             + Add Client
           </button>
         </div>
@@ -240,26 +320,37 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
           <p className="text-muted">{search ? 'No clients match your search.' : 'No clients yet. Add your first one!'}</p>
         </div>
       ) : (
-        <div className="registry-table-wrap glass-panel">
+        <div className="registry-table-wrap glass-panel no-pop">
           <table className="registry-table">
             <thead>
               <tr>
+                <th style={{ width: '40px' }}>
+                  <input 
+                    type="checkbox" 
+                    checked={selectedIds.length === filtered.length && filtered.length > 0} 
+                    onChange={toggleSelectAll}
+                    className="registry-checkbox"
+                  />
+                </th>
                 <th>Name</th>
+                <th>Group</th>
                 <th>Email</th>
                 <th>CC</th>
                 <th>Phone</th>
-                <th>Added</th>
-                <th style={{ width: '90px' }}>Actions</th>
+                <th style={{ width: '120px' }}>Added</th>
+                <th style={{ width: '110px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(client => (
                 editingClient && editingClient.id === client.id ? (
                   <tr key={client.id} className="registry-row editing-row">
+                    <td className="registry-cell"></td>
                     <td className="registry-cell name-cell">
                       <span className="client-avatar">{editingClient.name.charAt(0).toUpperCase()}</span>
                       <input type="text" value={editingClient.name} onChange={e => setEditingClient({...editingClient, name: e.target.value})} className="inline-edit-input" />
                     </td>
+                    <td className="registry-cell"><input type="text" value={editingClient.group_of || ''} onChange={e => setEditingClient({...editingClient, group_of: e.target.value})} className="inline-edit-input" placeholder="Group" /></td>
                     <td className="registry-cell"><input type="email" value={editingClient.email} onChange={e => setEditingClient({...editingClient, email: e.target.value})} className="inline-edit-input" /></td>
                     <td className="registry-cell"><input type="text" value={editingClient.cc} onChange={e => setEditingClient({...editingClient, cc: e.target.value})} className="inline-edit-input" /></td>
                     <td className="registry-cell"><input type="text" value={editingClient.phone} onChange={e => setEditingClient({...editingClient, phone: e.target.value})} className="inline-edit-input" /></td>
@@ -274,21 +365,30 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
                     </td>
                   </tr>
                 ) : (
-                  <tr key={client.id} className="registry-row">
-                    <td className="registry-cell name-cell">
+                  <tr key={client.id} className={`registry-row ${selectedIds.includes(client.id) ? 'selected' : ''}`}>
+                    <td className="registry-cell">
+                      <input 
+                        type="checkbox" 
+                        checked={selectedIds.includes(client.id)} 
+                        onChange={() => toggleSelection(client.id)}
+                        className="registry-checkbox"
+                      />
+                    </td>
+                    <td className="registry-cell name-cell" onClick={() => toggleSelection(client.id)} style={{ cursor: 'pointer' }}>
                       <span className="client-avatar">{client.name.charAt(0).toUpperCase()}</span>
                       {client.name}
                     </td>
+                    <td className="registry-cell">{client.group_of || <span className="text-muted">—</span>}</td>
                     <td className="registry-cell">{client.email || <span className="text-muted">—</span>}</td>
                     <td className="registry-cell">{client.cc || <span className="text-muted">—</span>}</td>
                     <td className="registry-cell">{client.phone || <span className="text-muted">—</span>}</td>
                     <td className="registry-cell date-cell">
                       {client.added_at ? new Date(client.added_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
                     </td>
-                    <td className="registry-cell">
-                      <div style={{ display: 'flex', gap: '0.25rem' }}>
-                        <button className="icon-btn" onClick={() => handleEdit(client)} title="Edit client">✏️</button>
-                        <button className="icon-btn delete-btn" onClick={() => handleDelete(client)} title="Remove client">🗑</button>
+                    <td className="registry-cell" style={{ textAlign: 'right' }}>
+                      <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                        <button className="icon-btn" onClick={(e) => { e.stopPropagation(); handleEdit(client); }} title="Edit client" style={{ background: 'rgba(255,255,255,0.05)', padding: '0.4rem', borderRadius: '6px' }}>✏️</button>
+                        <button className="icon-btn delete-btn" onClick={(e) => { e.stopPropagation(); setDeletingClient(client); }} title="Remove client" style={{ background: 'rgba(239, 68, 68, 0.1)', padding: '0.4rem', borderRadius: '6px' }}>🗑</button>
                       </div>
                     </td>
                   </tr>
@@ -296,6 +396,25 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Single Client Delete Modal */}
+      {deletingClient && (
+        <div className="modal-overlay" onClick={() => setDeletingClient(null)}>
+          <div className="modal-form glass-panel confirm-dialog animate-fade-in" onClick={e => e.stopPropagation()}>
+            <div className="confirm-icon">🗑️</div>
+            <h3>Remove Client Record?</h3>
+            <p className="text-muted" style={{ fontSize: '0.85rem', margin: '0.5rem 0 1.5rem' }}>
+              Are you sure you want to remove <strong>{deletingClient.name}</strong> from your registry?
+            </p>
+            <div className="confirm-actions">
+              <button className="secondary-btn" onClick={() => setDeletingClient(null)}>Cancel</button>
+              <button className="secondary-btn" style={{ background: '#ef4444', color: '#fff', borderColor: 'transparent' }} onClick={() => handleDelete(deletingClient)}>
+                Yes, Delete
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -324,6 +443,10 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
               <label>Phone Number</label>
               <input type="text" value={newClient.phone} onChange={e => setNewClient({ ...newClient, phone: e.target.value })} placeholder="e.g. +91 9876543210" />
             </div>
+            <div className="form-group">
+              <label>Group / Parent Company</label>
+              <input type="text" value={newClient.group_of} onChange={e => setNewClient({ ...newClient, group_of: e.target.value })} placeholder="e.g. Tata Group" />
+            </div>
 
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setShowModal(false)}>Cancel</button>
@@ -336,36 +459,95 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       {/* Import Preview Modal */}
       {importPreview && (
         <div className="modal-overlay" onClick={() => setImportPreview(null)}>
-          <div className="modal-form glass-panel animate-fade-in" style={{ maxWidth: '540px' }} onClick={e => e.stopPropagation()}>
+          <div className="modal-form glass-panel animate-fade-in" style={{ maxWidth: '920px' }} onClick={e => e.stopPropagation()}>
             <h2 style={{ marginBottom: '0.5rem' }}>Import Analysis</h2>
             <p className="text-muted" style={{ marginBottom: '1.5rem', fontSize: '0.85rem' }}>
               We've analyzed your CSV. Please select how to handle the following scenarios:
             </p>
 
-            <div className="glass-panel" style={{ padding: '1rem', background: 'rgba(0,0,0,0.2)', marginBottom: '1.5rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="glass-panel" style={{ padding: '1rem', background: 'rgba(0,0,0,0.2)', marginBottom: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.75rem', textAlign: 'center' }}>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Records</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '700' }}>{importPreview.length}</div>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '700' }}>{importPreview.length}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Ready</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#34d399' }}>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Ready</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#34d399' }}>
                     {importPreview.filter(r => r.status === 'valid').length}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Missing Name</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#fbbf24' }}>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Missing</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#fbbf24' }}>
                     {importPreview.filter(r => r.status === 'missing_name').length}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Duplicates</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#f87171' }}>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Duplicates</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#f87171' }}>
                     {importPreview.filter(r => r.status === 'duplicate').length}
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '1.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <p style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-light)' }}>Data Preview:</p>
+                <div style={{ position: 'relative' }}>
+                  <span style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', fontSize: '0.7rem', opacity: 0.5 }}>🔍</span>
+                  <input 
+                    type="text" 
+                    placeholder="Search preview..." 
+                    style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem 0.25rem 1.5rem', width: '150px', background: 'rgba(0,0,0,0.3)', height: '24px' }}
+                    value={importSearch}
+                    onChange={e => setImportSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="glass-panel no-pop" style={{ maxHeight: '220px', overflow: 'auto', padding: '0', background: 'rgba(0,0,0,0.1)', border: '1px solid rgba(255,255,255,0.05)' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem', tableLayout: 'fixed', minWidth: '800px' }}>
+                  <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-dark)', zIndex: 1, boxShadow: '0 1px 0 rgba(255,255,255,0.1)' }}>
+                    <tr>
+                      <th style={{ padding: '0.75rem 1rem', textAlign: 'left', width: '200px', color: 'var(--text-muted)' }}>Name</th>
+                      <th style={{ padding: '0.75rem 1rem', textAlign: 'left', width: '110px', color: 'var(--text-muted)' }}>Group</th>
+                      <th style={{ padding: '0.75rem 1rem', textAlign: 'left', width: '200px', color: 'var(--text-muted)' }}>Email</th>
+                      <th style={{ padding: '0.75rem 1rem', textAlign: 'left', width: '160px', color: 'var(--text-muted)' }}>CC</th>
+                      <th style={{ padding: '0.75rem 1rem', textAlign: 'left', width: '130px', color: 'var(--text-muted)' }}>Phone</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importPreview
+                      .filter(r => 
+                        !importSearch || 
+                        r.original_name?.toLowerCase().includes(importSearch.toLowerCase()) || 
+                        r.original_email?.toLowerCase().includes(importSearch.toLowerCase()) ||
+                        r.cc?.toLowerCase().includes(importSearch.toLowerCase()) ||
+                        r.phone?.toLowerCase().includes(importSearch.toLowerCase()) ||
+                        r.group_of?.toLowerCase().includes(importSearch.toLowerCase())
+                      )
+                      .map((record, idx) => {
+                        let rowStyle = { borderBottom: '1px solid rgba(255,255,255,0.05)', transition: 'background 0.2s' };
+                        if (record.status === 'duplicate') rowStyle.background = 'rgba(248, 113, 113, 0.05)';
+                        if (record.status === 'missing_name') rowStyle.background = 'rgba(251, 191, 36, 0.05)';
+                        
+                        return (
+                          <tr key={idx} style={rowStyle}>
+                            <td style={{ padding: '0.6rem 1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              <span style={{ color: record.status === 'missing_name' ? '#fbbf24' : 'inherit', fontWeight: record.status === 'missing_name' ? 600 : 400 }}>
+                                {record.original_name || (record.status === 'missing_name' ? record.suggested_name : '—')}
+                              </span>
+                            </td>
+                            <td style={{ padding: '0.6rem 1rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{record.group_of || '—'}</td>
+                            <td style={{ padding: '0.6rem 1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{record.original_email || '—'}</td>
+                            <td style={{ padding: '0.6rem 1rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{record.cc || '—'}</td>
+                            <td style={{ padding: '0.6rem 1rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{record.phone || '—'}</td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
               </div>
             </div>
 

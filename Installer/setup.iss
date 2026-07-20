@@ -20,6 +20,8 @@ SetupIconFile=assets\icon.ico
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=yes
+CloseApplicationsFilter=CommandCenter.exe
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -43,4 +45,43 @@ Filename: "{app}\CommandCenter.exe"; Description: "{cm:LaunchProgram,Command Cen
 Type: files; Name: "{userappdata}\CommandCenter\app_data.db"
 Type: files; Name: "{userappdata}\CommandCenter\app_data.db-wal"
 Type: files; Name: "{userappdata}\CommandCenter\app_data.db-shm"
+; Clean up the install directory completely
+Type: filesandordirs; Name: "{app}"
 ; Note: We explicitly do NOT include the backup files here so they remain as a safety net.
+
+[Code]
+function IsAppRunning(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  // Use tasklist to check if CommandCenter.exe is running
+  Result := False;
+  if Exec('cmd.exe', '/c tasklist /FI "IMAGENAME eq CommandCenter.exe" 2>NUL | find /I "CommandCenter.exe" >NUL', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Result := (ResultCode = 0);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if IsAppRunning() then
+  begin
+    if MsgBox('Command Center is currently running.' + #13#10 + #13#10 +
+              'Please close the application from the system tray before uninstalling.' + #13#10 + #13#10 +
+              'Do you want to continue with the uninstall anyway?',
+              mbConfirmation, MB_YESNO) = IDNO then
+    begin
+      Result := False;
+    end
+    else
+    begin
+      // User chose to continue — force-kill the process
+      Exec('cmd.exe', '/c taskkill /F /IM CommandCenter.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Sleep(1000); // Wait for process to fully release files
+    end;
+  end;
+end;
+
+var
+  ResultCode: Integer;

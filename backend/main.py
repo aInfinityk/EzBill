@@ -23,8 +23,16 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel
 from PyPDF2 import PdfReader, PdfWriter
+from PIL import Image
+from reportlab.pdfgen import canvas
 
 import database
+
+APP_DIR = database.get_app_dir()
+TEMP_DIR = os.path.join(APP_DIR, "temp")
+STAMPS_DIR = os.path.join(APP_DIR, "stamps")
+os.makedirs(TEMP_DIR, exist_ok=True)
+os.makedirs(STAMPS_DIR, exist_ok=True)
 
 class OpenFolderRequest(BaseModel):
     path: str
@@ -51,6 +59,45 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 main_loop = None
+settings_updated_event = asyncio.Event()
+
+def signal_settings_update():
+    """Wakes up background tasks (like the backup loop) when settings change."""
+    if main_loop:
+        main_loop.call_soon_threadsafe(settings_updated_event.set)
+
+async def interval_backup_loop():
+    """Background task to periodically back up the database based on settings."""
+    last_backup_time = datetime.now()
+    while True:
+        try:
+            settings = database.get_settings()
+            # Default to 60 minutes if not set or invalid
+            interval_minutes = settings.get("backup_interval_minutes", 60) if settings else 60
+            
+            # If interval is <= 0 or None, we skip backing up
+            if interval_minutes and isinstance(interval_minutes, (int, float)) and interval_minutes > 0:
+                elapsed_minutes = (datetime.now() - last_backup_time).total_seconds() / 60.0
+                
+                if elapsed_minutes >= interval_minutes:
+                    database.trigger_interval_backup()
+                    print(f"[Backup] Interval auto-backup completed. Next in {interval_minutes} minutes.")
+                    last_backup_time = datetime.now()
+            
+            # Wait for next interval OR until settings are updated
+            settings_updated_event.clear()
+            try:
+                # Wait for up to 60 seconds or until event is set
+                await asyncio.wait_for(settings_updated_event.wait(), timeout=60)
+                print("[Backup] Settings change detected. Resetting loop timer.")
+            except asyncio.TimeoutError:
+                pass
+                
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"[Backup] Error in interval backup loop: {e}")
+            await asyncio.sleep(60) # Wait a bit before retrying on error
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -58,8 +105,18 @@ async def lifespan(app: FastAPI):
     global main_loop
     main_loop = asyncio.get_running_loop()
     database.init_db()
+    
+    # Spawn background backup task
+    backup_task = asyncio.create_task(interval_backup_loop())
+    
     print(f"Task Engine Active. Broadcast Channel: {id(main_loop)}")
     yield
+    # Shutdown: Close SMTP connection pool and cancel background tasks
+    backup_task.cancel()
+    try:
+        await backup_task
+    except asyncio.CancelledError:
+        pass
     # Shutdown: Close SMTP connection pool
     smtp_pool.close_all()
 
@@ -73,6 +130,96 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- Stamp & Signature Engine ---
+app.mount("/api/stamp/files", StaticFiles(directory=STAMPS_DIR), name="stamp_files")
+
+def apply_stamp_to_pdf(input_pdf_path: str, output_pdf_path: str, stamp_image_path: str, position: str = "bottom-right", scale: float = 0.25, apply_pages: str = "all") -> bool:
+    """Overlays a signature/stamp image onto a PDF using reportlab + PyPDF2."""
+    if not stamp_image_path or not os.path.exists(stamp_image_path):
+        return False
+    try:
+        reader = PdfReader(input_pdf_path)
+        writer = PdfWriter()
+        total_pages = len(reader.pages)
+        
+        with Image.open(stamp_image_path) as img:
+            orig_w, orig_h = img.size
+        
+        for i, page in enumerate(reader.pages):
+            should_stamp = (
+                apply_pages == "all" or
+                (apply_pages == "first" and i == 0) or
+                (apply_pages == "last" and i == total_pages - 1)
+            )
+            
+            if should_stamp:
+                page_w = float(page.mediabox.width)
+                page_h = float(page.mediabox.height)
+                
+                stamp_w = page_w * float(scale)
+                aspect_ratio = orig_h / orig_w if orig_w > 0 else 1.0
+                stamp_h = stamp_w * aspect_ratio
+                margin = 20.0
+                
+                pos = (position or "bottom-right").lower()
+                if pos == "bottom-right":
+                    stamp_x = page_w - stamp_w - margin
+                    stamp_y = margin
+                elif pos == "bottom-left":
+                    stamp_x = margin
+                    stamp_y = margin
+                elif pos == "top-right":
+                    stamp_x = page_w - stamp_w - margin
+                    stamp_y = page_h - stamp_h - margin
+                elif pos == "top-left":
+                    stamp_x = margin
+                    stamp_y = page_h - stamp_h - margin
+                elif pos == "center":
+                    stamp_x = (page_w - stamp_w) / 2
+                    stamp_y = (page_h - stamp_h) / 2
+                else:
+                    stamp_x = page_w - stamp_w - margin
+                    stamp_y = margin
+                
+                packet = io.BytesIO()
+                can = canvas.Canvas(packet, pagesize=(page_w, page_h))
+                can.drawImage(stamp_image_path, stamp_x, stamp_y, width=stamp_w, height=stamp_h, mask='auto', preserveAspectRatio=True)
+                can.save()
+                packet.seek(0)
+                
+                overlay_reader = PdfReader(packet)
+                overlay_page = overlay_reader.pages[0]
+                page.merge_page(overlay_page)
+            
+            writer.add_page(page)
+            
+        with open(output_pdf_path, "wb") as f:
+            writer.write(f)
+        return True
+    except Exception as e:
+        print(f"[Stamp Error] Failed to apply stamp to PDF: {e}")
+        return False
+
+@app.post("/api/stamp/upload")
+async def upload_stamp(file: UploadFile = File(...)):
+    allowed_exts = [".png", ".jpg", ".jpeg", ".webp"]
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail="Invalid image format. PNG, JPG, or WEBP required.")
+    
+    filename = f"stamp_{uuid.uuid4().hex[:8]}{ext}"
+    dest_path = os.path.join(STAMPS_DIR, filename)
+    
+    with open(dest_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+        
+    return {
+        "status": "success",
+        "filename": filename,
+        "path": dest_path,
+        "url": f"/api/stamp/files/{filename}"
+    }
 
 # --- Helper Logic ---
 
@@ -261,6 +408,7 @@ def get_settings():
 @app.post("/api/settings")
 def update_settings(settings_data: dict):
     database.save_settings(settings_data)
+    signal_settings_update()
     return {"status": "success", "message": "Settings updated."}
 
 # --- Registry CRUD ---
@@ -289,8 +437,13 @@ def delete_client(client_id: str):
         raise HTTPException(status_code=404, detail="Client not found.")
     return {"status": "success"}
 
-from pydantic import BaseModel
-from typing import List
+class BatchDeleteRequest(BaseModel):
+    ids: List[str]
+
+@app.post("/api/registry/batch-delete")
+def delete_clients_batch(request: BatchDeleteRequest):
+    count = database.delete_clients_batch(request.ids)
+    return {"status": "success", "deleted_count": count}
 
 @app.post("/api/registry/import-csv/analyze")
 async def import_csv_analyze(file: UploadFile = File(...)):
@@ -309,7 +462,8 @@ async def import_csv_analyze(file: UploadFile = File(...)):
             "name": ["name", "client name", "customer name", "party name", "contact", "company"],
             "email": ["email", "email address", "e-mail", "mail", "primary email"],
             "cc": ["cc", "cc email", "secondary email", "cc address"],
-            "phone": ["phone", "phone number", "mobile", "cell", "contact number"]
+            "phone": ["phone", "phone number", "mobile", "cell", "contact number"],
+            "group_of": ["group", "group of", "group name", "category", "client group"]
         }
         
         def find_best_key(row_keys, expected_field):
@@ -326,6 +480,7 @@ async def import_csv_analyze(file: UploadFile = File(...)):
             "email": find_best_key(row_keys, "email"),
             "cc": find_best_key(row_keys, "cc"),
             "phone": find_best_key(row_keys, "phone"),
+            "group_of": find_best_key(row_keys, "group_of"),
         }
         
         # Get existing clients to find duplicates
@@ -339,6 +494,7 @@ async def import_csv_analyze(file: UploadFile = File(...)):
             email_val = row.get(key_mapping["email"], "").strip() if key_mapping["email"] else ""
             cc_val = row.get(key_mapping["cc"], "").strip() if key_mapping["cc"] else ""
             phone_val = row.get(key_mapping["phone"], "").strip() if key_mapping["phone"] else ""
+            group_val = row.get(key_mapping["group_of"], "").strip() if key_mapping["group_of"] else ""
             
             # Identify status
             status = "valid"
@@ -364,6 +520,7 @@ async def import_csv_analyze(file: UploadFile = File(...)):
                 "original_email": email_val,
                 "cc": cc_val,
                 "phone": phone_val,
+                "group_of": group_val,
                 "status": status,
                 "suggested_name": suggested_name,
                 "existing_id": existing_id
@@ -506,6 +663,12 @@ async def split_pdf(files: List[UploadFile] = File(...)):
             
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
+    
+    # Load registry to look up group names by buyer name
+    all_clients = database.get_all_clients()
+    client_group_map = {}
+    for c in all_clients:
+        client_group_map[c["name"].strip().lower()] = (c.get("group_of") or "").strip()
             
     used_names = {} # Track duplicates for multi-page scenarios
 
@@ -521,26 +684,65 @@ async def split_pdf(files: List[UploadFile] = File(...)):
             # --- Smart Naming Logic ---
             page_text = page.extract_text()
             extracted_name = None
+            extracted_invoice = None
+            
             if page_text:
                 page_lines = page_text.split('\n')
                 for idx, line in enumerate(page_lines):
-                    if "Buyer" in line and idx + 1 < len(page_lines):
+                    # Extract buyer name (match "Buyer" but not "Buyer's Order No.")
+                    if "Buyer" in line and "Buyer's Order" not in line and idx + 1 < len(page_lines) and not extracted_name:
                         extracted_name = page_lines[idx+1].strip()
                         # Clean name (alphanumeric + safe chars)
                         extracted_name = "".join([c for c in extracted_name if c.isalnum() or c in (' ', '-', '_')]).strip()
                         if not extracted_name or "Invoice" in extracted_name or "GSTIN" in extracted_name:
                             extracted_name = None
-                        break
+                    
+                    # Extract invoice number (e.g. "Invoice No.  26-27/001")
+                    if "Invoice No." in line and not extracted_invoice:
+                        # Try to get number from the same line after "Invoice No."
+                        parts = line.split("Invoice No.")
+                        if len(parts) > 1:
+                            inv_num = parts[1].strip().split()[0] if parts[1].strip() else None
+                            if inv_num:
+                                extracted_invoice = "".join([c for c in inv_num if c.isalnum() or c in ('-', '/')]).strip()
+                        # If not found on same line, check next line
+                        if not extracted_invoice and idx + 1 < len(page_lines):
+                            inv_num = page_lines[idx+1].strip().split()[0] if page_lines[idx+1].strip() else None
+                            if inv_num:
+                                extracted_invoice = "".join([c for c in inv_num if c.isalnum() or c in ('-', '/')]).strip()
+                
+                # Sanitize invoice number for Windows filenames (/ is illegal)
+                if extracted_invoice:
+                    extracted_invoice = extracted_invoice.replace('/', '-')
+            
+            # --- Build filename: Group_BuyerName - InvoiceNo.pdf ---
+            name_parts = []
             
             if extracted_name:
-                if extracted_name in used_names:
-                    used_names[extracted_name] += 1
-                    output_filename = f"{extracted_name}_{used_names[extracted_name]}.pdf"
+                # Look up group from registry
+                group = client_group_map.get(extracted_name.lower(), "")
+                if group:
+                    name_parts.append(f"{group}_{extracted_name}")
                 else:
-                    used_names[extracted_name] = 1
-                    output_filename = f"{extracted_name}.pdf"
+                    name_parts.append(extracted_name)
+                
+                if extracted_invoice:
+                    filename_base = f"{' '.join(name_parts)} - {extracted_invoice}"
+                else:
+                    filename_base = ' '.join(name_parts)
             else:
-                output_filename = f"{base_filename}_page_{i+1:03d}.pdf"
+                filename_base = f"{base_filename}_page_{i+1:03d}"
+            
+            # Sanitize filename for Windows (remove any remaining illegal chars)
+            filename_base = "".join([c for c in filename_base if c.isalnum() or c in (' ', '-', '_', '.')]).strip()
+            
+            # Handle duplicates
+            if filename_base in used_names:
+                used_names[filename_base] += 1
+                output_filename = f"{filename_base}_{used_names[filename_base]}.pdf"
+            else:
+                used_names[filename_base] = 1
+                output_filename = f"{filename_base}.pdf"
             
             out_path = os.path.join(split_dir, output_filename)
             with open(out_path, "wb") as f:
@@ -668,6 +870,7 @@ async def send_bill(
     phone: str = Form(""),
     subject: Optional[str] = Form(None),
     body: Optional[str] = Form(None),
+    stamp_enabled: Optional[str] = Form(None),
     files: List[UploadFile] = File(...)
 ):
     settings = database.get_settings() or {}
@@ -680,6 +883,23 @@ async def send_bill(
     company_name = sender.get("company_name", settings.get("company_name", "RAJANI & CO."))
     task_id = str(uuid.uuid4())
     
+    # Check stamp configuration
+    should_stamp = False
+    if stamp_enabled == "true":
+        should_stamp = True
+    elif stamp_enabled == "false":
+        should_stamp = False
+    else:
+        should_stamp = sender.get("stamp_enabled", False)
+        
+    stamp_file = sender.get("stamp_path", "")
+    if stamp_file and not os.path.isabs(stamp_file):
+        stamp_file = os.path.join(STAMPS_DIR, stamp_file)
+        
+    stamp_pos = sender.get("stamp_position", "bottom-right")
+    stamp_scale = sender.get("stamp_scale", 0.25)
+    stamp_pages = sender.get("stamp_pages", "all")
+    
     # Isolate files for the background task
     temp_files = []
     task_temp_dir = os.path.join(TEMP_DIR, task_id)
@@ -689,6 +909,12 @@ async def send_bill(
         temp_path = os.path.join(task_temp_dir, f.filename)
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(f.file, buffer)
+            
+        if should_stamp and stamp_file and os.path.exists(stamp_file) and temp_path.lower().endswith(".pdf"):
+            stamped_path = temp_path + ".stamped.pdf"
+            if apply_stamp_to_pdf(temp_path, stamped_path, stamp_file, position=stamp_pos, scale=stamp_scale, apply_pages=stamp_pages):
+                os.replace(stamped_path, temp_path)
+                
         temp_files.append(temp_path)
     
     background_tasks.add_task(send_bill_task, task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, subject, body)

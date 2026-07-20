@@ -86,7 +86,7 @@ export default function History({ onStatus, isActive }) {
         {searchQuery && <span className="stat-chip">Filtered: {filteredHistory.length}</span>}
       </div>
 
-      <div className="glass-panel registry-table-wrap">
+      <div className="glass-panel registry-table-wrap no-pop">
         <table className="registry-table">
           <thead>
             <tr>

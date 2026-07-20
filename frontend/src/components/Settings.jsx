@@ -210,6 +210,115 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                         </button>
                     </div>
 
+                    {/* --- DIGITAL STAMP & SIGNATURE SECTION --- */}
+                    <div style={{ marginTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '1rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                            <h5 style={{ fontSize: '0.9rem', color: 'var(--text-light)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                ✍️ Digital Stamp & Signature Placement
+                            </h5>
+                            <label className="switch-container" style={{ cursor: 'pointer' }}>
+                                <input 
+                                  type="checkbox" 
+                                  className="switch" 
+                                  checked={sender.stamp_enabled || false} 
+                                  onChange={(e) => updateSender(sIdx, 'stamp_enabled', e.target.checked)} 
+                                />
+                                <span style={{ fontSize: '0.8rem', color: sender.stamp_enabled ? 'var(--primary)' : 'var(--text-muted)' }}>
+                                  {sender.stamp_enabled ? 'Active' : 'Disabled'}
+                                </span>
+                            </label>
+                        </div>
+
+                        {sender.stamp_enabled && (
+                            <div className="glass-panel" style={{ padding: '1rem', background: 'rgba(0,0,0,0.2)', marginTop: '0.5rem' }}>
+                                <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
+                                    <div style={{ width: '120px', height: '80px', border: '1px dashed var(--glass-border)', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.02)', overflow: 'hidden', flexShrink: 0 }}>
+                                        {sender.stamp_path ? (
+                                            <img 
+                                              src={sender.stamp_path.startsWith('http') || sender.stamp_path.startsWith('/api') ? sender.stamp_path : `/api/stamp/files/${sender.stamp_path}`} 
+                                              alt="Signature Stamp" 
+                                              style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} 
+                                            />
+                                        ) : (
+                                            <span className="text-muted" style={{ fontSize: '0.7rem', textAlign: 'center' }}>No Stamp Uploaded</span>
+                                        )}
+                                    </div>
+                                    
+                                    <div style={{ flex: 1 }}>
+                                        <div style={{ marginBottom: '0.75rem' }}>
+                                            <label style={{ fontSize: '0.75rem', marginBottom: '0.25rem', display: 'block' }}>Upload Stamp / Signature (PNG / JPG)</label>
+                                            <input 
+                                              type="file" 
+                                              accept="image/png,image/jpeg,image/webp" 
+                                              style={{ fontSize: '0.75rem' }} 
+                                              onChange={async (e) => {
+                                                  const file = e.target.files[0];
+                                                  if (!file) return;
+                                                  const fd = new FormData();
+                                                  fd.append('file', file);
+                                                  try {
+                                                      const res = await fetch('/api/stamp/upload', { method: 'POST', body: fd });
+                                                      const data = await res.json();
+                                                      if (data.status === 'success') {
+                                                          updateSender(sIdx, 'stamp_path', data.filename);
+                                                          onStatus('Signature stamp uploaded successfully!', 'success');
+                                                      } else {
+                                                          onStatus(data.detail || 'Upload failed', 'error');
+                                                      }
+                                                  } catch {
+                                                      onStatus('Failed to upload stamp image.', 'error');
+                                                  }
+                                              }} 
+                                            />
+                                        </div>
+
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
+                                            <div>
+                                                <label style={{ fontSize: '0.7rem' }}>Position</label>
+                                                <select 
+                                                  style={{ padding: '0.3rem', fontSize: '0.75rem' }} 
+                                                  value={sender.stamp_position || 'bottom-right'} 
+                                                  onChange={(e) => updateSender(sIdx, 'stamp_position', e.target.value)}
+                                                >
+                                                    <option value="bottom-right">Bottom Right</option>
+                                                    <option value="bottom-left">Bottom Left</option>
+                                                    <option value="top-right">Top Right</option>
+                                                    <option value="top-left">Top Left</option>
+                                                    <option value="center">Center</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label style={{ fontSize: '0.7rem' }}>Stamp Size</label>
+                                                <select 
+                                                  style={{ padding: '0.3rem', fontSize: '0.75rem' }} 
+                                                  value={sender.stamp_scale || 0.25} 
+                                                  onChange={(e) => updateSender(sIdx, 'stamp_scale', parseFloat(e.target.value))}
+                                                >
+                                                    <option value={0.15}>Small (15%)</option>
+                                                    <option value={0.25}>Medium (25%)</option>
+                                                    <option value={0.35}>Large (35%)</option>
+                                                    <option value={0.50}>Extra Large (50%)</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label style={{ fontSize: '0.7rem' }}>Target Pages</label>
+                                                <select 
+                                                  style={{ padding: '0.3rem', fontSize: '0.75rem' }} 
+                                                  value={sender.stamp_pages || 'all'} 
+                                                  onChange={(e) => updateSender(sIdx, 'stamp_pages', e.target.value)}
+                                                >
+                                                    <option value="all">All Pages</option>
+                                                    <option value="first">First Page Only</option>
+                                                    <option value="last">Last Page Only</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
                     <div style={{ marginTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '1rem' }}>
                         <h5 className="mb-2" style={{ fontSize: '0.9rem' }}>📦 Assigned Service Packages</h5>
                         <div style={{ display: 'flex', gap: '1rem' }}>
@@ -314,42 +423,42 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               <h3>Global Preferences</h3>
               <p className="text-muted mb-2" style={{ fontSize: '0.8rem' }}>System-wide settings that affect all accounts.</p>
               
-              <div className="form-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="toggle-row">
                 <div>
-                    <label>Launch on Startup</label>
-                    <p className="text-muted" style={{ fontSize: '0.7rem' }}>Automatically start Command Center when Windows boots.</p>
+                    <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>Launch on Startup</p>
+                    <p className="text-muted" style={{ fontSize: '0.8rem' }}>Automatically start Command Center when Windows boots.</p>
                 </div>
-                <input 
-                  type="checkbox" 
-                  className="switch"
-                  checked={draft.auto_start || false} 
-                  onChange={async (e) => {
-                    const enabled = e.target.checked;
-                    const newDraft = {...draft, auto_start: enabled};
-                    setDraft(newDraft);
-                    
-                    // 1. Update Registry (Native App)
-                    let registrySuccess = false;
-                    if (window.pywebview && window.pywebview.api) {
-                        try {
-                            registrySuccess = await window.pywebview.api.set_auto_start(enabled);
-                        } catch (err) {
-                            console.error("Registry error:", err);
-                        }
-                    }
+                <label className="toggle-switch">
+                  <input 
+                    type="checkbox" 
+                    checked={draft.auto_start || false} 
+                    onChange={async (e) => {
+                      const enabled = e.target.checked;
+                      const newDraft = {...draft, auto_start: enabled};
+                      setDraft(newDraft);
+                      
+                      let registrySuccess = false;
+                      if (window.pywebview && window.pywebview.api) {
+                          try {
+                              registrySuccess = await window.pywebview.api.set_auto_start(enabled);
+                          } catch (err) {
+                              console.error("Registry error:", err);
+                          }
+                      }
 
-                    // 2. Immediate Status Feedback
-                    if (window.pywebview && window.pywebview.api) {
-                        if (registrySuccess) {
-                            onStatus(enabled ? "🚀 Auto-start enabled in Windows Registry." : "⏸️ Auto-start disabled.", "success");
-                        } else {
-                            onStatus("⚠️ Registry update failed. Try running as Administrator.", "error");
-                        }
-                    } else {
-                        onStatus("ℹ️ Registry control is only active in the Desktop App.", "info");
-                    }
-                  }} 
-                />
+                      if (window.pywebview && window.pywebview.api) {
+                          if (registrySuccess) {
+                              onStatus(enabled ? "🚀 Auto-start enabled in Windows Registry." : "⏸️ Auto-start disabled.", "success");
+                          } else {
+                              onStatus("⚠️ Registry update failed. Try running as Administrator.", "error");
+                          }
+                      } else {
+                          onStatus("ℹ️ Registry control is only active in the Desktop App.", "info");
+                      }
+                    }} 
+                  />
+                  <span className="toggle-slider"></span>
+                </label>
               </div>
 
               <div className="form-group">
@@ -395,6 +504,50 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                     />
                     <span className="toggle-slider"></span>
                   </label>
+                </div>
+              </div>
+
+              <div style={{ marginTop: '2rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1.5rem' }}>
+                <h4 style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>System Reliability</h4>
+                
+                <div className="form-group">
+                  <label>Background Auto-Backup Interval</label>
+                  <p className="text-muted" style={{ fontSize: '0.8rem', marginBottom: '0.5rem' }}>
+                    How often should the system create an interval snapshot of your data?
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.75rem' }}>
+                    {[{ label: 'Off', val: 0 }, { label: '15 min', val: 15 }, { label: '30 min', val: 30 }, { label: '1 hr', val: 60 }, { label: '6 hrs', val: 360 }, { label: '24 hrs', val: 1440 }].map(opt => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setDraft({...draft, backup_interval_minutes: opt.val})}
+                        style={{
+                          padding: '0.3rem 0.75rem',
+                          borderRadius: '16px',
+                          fontSize: '0.8rem',
+                          border: (draft.backup_interval_minutes ?? 60) === opt.val ? '1px solid var(--primary)' : '1px solid var(--glass-border)',
+                          background: (draft.backup_interval_minutes ?? 60) === opt.val ? 'rgba(139,92,246,0.2)' : 'transparent',
+                          color: (draft.backup_interval_minutes ?? 60) === opt.val ? 'var(--primary)' : 'var(--text-muted)',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span className="text-muted" style={{ fontSize: '0.8rem' }}>or custom:</span>
+                    <input 
+                      type="number" 
+                      min="0" 
+                      step="1" 
+                      style={{ width: '80px' }} 
+                      value={draft.backup_interval_minutes ?? 60} 
+                      onChange={(e) => setDraft({...draft, backup_interval_minutes: parseInt(e.target.value) || 0})} 
+                    />
+                    <span className="text-muted" style={{ fontSize: '0.8rem' }}>minutes</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -645,50 +798,49 @@ function DataManagementPanel({ onStatus, onRefresh }) {
         <h4 style={{ color: 'var(--primary)', marginBottom: '0.25rem' }}>⏪ Revert Database</h4>
         <p className="text-muted" style={{ fontSize: '0.8rem', marginBottom: '1rem' }}>Restore your database to a previous state using an available backup.</p>
 
-        {backups.length === 0 ? (
-          <p className="text-muted" style={{ fontSize: '0.85rem', fontStyle: 'italic' }}>No backups available yet. Backups are created automatically when you make changes or perform imports.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {backups.map((backup) => (
-              <div key={backup.type} className="dm-backup-card">
-                <div style={{ flex: 1 }}>
-                  <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>{backup.label}</p>
-                  <p className="text-muted" style={{ fontSize: '0.75rem' }}>
-                    {new Date(backup.timestamp).toLocaleString()} — {backup.size_display}
-                  </p>
-                </div>
-                {confirmRevert === backup.type ? (
-                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.75rem', color: '#ef4444', fontWeight: 500 }}>Are you sure?</span>
-                    <button 
-                      className="secondary-btn" 
-                      style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', background: '#ef4444', color: '#fff', border: 'none' }} 
-                      onClick={() => handleRevert(backup.type)}
-                      disabled={reverting}
-                    >
-                      {reverting ? '...' : 'Yes, Revert'}
-                    </button>
-                    <button 
-                      className="secondary-btn" 
-                      style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }} 
-                      onClick={() => setConfirmRevert(null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          {backups.map((backup) => (
+            <div key={backup.type} className="dm-backup-card" style={{ opacity: backup.exists ? 1 : 0.45 }}>
+              <div style={{ flex: 1 }}>
+                <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>{backup.label}</p>
+                <p className="text-muted" style={{ fontSize: '0.75rem' }}>
+                  {backup.exists 
+                    ? `${new Date(backup.timestamp).toLocaleString()} — ${backup.size_display}` 
+                    : backup.size_display}
+                </p>
+              </div>
+              {confirmRevert === backup.type ? (
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#ef4444', fontWeight: 500 }}>Are you sure?</span>
                   <button 
                     className="secondary-btn" 
-                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.8rem' }}
-                    onClick={() => setConfirmRevert(backup.type)}
+                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', background: '#ef4444', color: '#fff', border: 'none' }} 
+                    onClick={() => handleRevert(backup.type)}
+                    disabled={reverting}
                   >
-                    Revert
+                    {reverting ? '...' : 'Yes, Revert'}
                   </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+                  <button 
+                    className="secondary-btn" 
+                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }} 
+                    onClick={() => setConfirmRevert(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button 
+                  className="secondary-btn" 
+                  style={{ fontSize: '0.75rem', padding: '0.3rem 0.8rem' }}
+                  onClick={() => setConfirmRevert(backup.type)}
+                  disabled={!backup.exists}
+                >
+                  Revert
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -54,7 +54,8 @@ DEFAULT_SETTINGS = {
     ],
     "company_name": "RAJANI & CO.",
     "save_path": "",
-    "prompt_save_unknown_clients": True
+    "prompt_save_unknown_clients": True,
+    "backup_interval_minutes": 60
 }
 
 
@@ -82,6 +83,7 @@ def init_db():
                 email TEXT DEFAULT '',
                 cc TEXT DEFAULT '',
                 phone TEXT DEFAULT '',
+                group_of TEXT DEFAULT '',
                 added_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -106,6 +108,14 @@ def init_db():
         """)
         conn.commit()
         print(f"[Database] Initialized at {DB_PATH}")
+
+        # --- Auto-migration: add group_of column if missing ---
+        try:
+            conn.execute("SELECT group_of FROM clients LIMIT 1")
+        except sqlite3.OperationalError:
+            conn.execute("ALTER TABLE clients ADD COLUMN group_of TEXT DEFAULT ''")
+            conn.commit()
+            print("[Database] Migrated: added 'group_of' column to clients.")
     finally:
         conn.close()
 
@@ -193,6 +203,7 @@ def get_settings():
 
 def save_settings(settings_data: dict):
     """Stores the entire settings dict as a JSON blob."""
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         conn.execute(
@@ -202,7 +213,6 @@ def save_settings(settings_data: dict):
         conn.commit()
     finally:
         conn.close()
-    trigger_continuous_backup()
 
 
 def get_setting(key: str):
@@ -257,19 +267,20 @@ def add_client(data: dict) -> dict:
         "email": data.get("email", "").strip(),
         "cc": data.get("cc", "").strip(),
         "phone": data.get("phone", "").strip(),
+        "group_of": data.get("group_of", "").strip(),
         "added_at": datetime.now().isoformat()
     }
     if not client["name"]:
         return None
 
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         conn.execute(
-            "INSERT INTO clients (id, name, email, cc, phone, added_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (client["id"], client["name"], client["email"], client["cc"], client["phone"], client["added_at"])
+            "INSERT INTO clients (id, name, email, cc, phone, group_of, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (client["id"], client["name"], client["email"], client["cc"], client["phone"], client["group_of"], client["added_at"])
         )
         conn.commit()
-        trigger_continuous_backup()
         return client
     finally:
         conn.close()
@@ -278,6 +289,7 @@ def add_client(data: dict) -> dict:
 def add_clients_batch(entries: list) -> list:
     """Adds multiple clients in a single transaction. Returns list of created records."""
     added = []
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         for data in entries:
@@ -287,17 +299,17 @@ def add_clients_batch(entries: list) -> list:
                 "email": data.get("email", "").strip(),
                 "cc": data.get("cc", "").strip(),
                 "phone": data.get("phone", "").strip(),
+                "group_of": data.get("group_of", "").strip(),
                 "added_at": datetime.now().isoformat()
             }
             if not client["name"]:
                 continue
             conn.execute(
-                "INSERT INTO clients (id, name, email, cc, phone, added_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (client["id"], client["name"], client["email"], client["cc"], client["phone"], client["added_at"])
+                "INSERT INTO clients (id, name, email, cc, phone, group_of, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (client["id"], client["name"], client["email"], client["cc"], client["phone"], client["group_of"], client["added_at"])
             )
             added.append(client)
         conn.commit()
-        trigger_continuous_backup()
         return added
     finally:
         conn.close()
@@ -306,6 +318,7 @@ def add_clients_batch(entries: list) -> list:
 def update_clients_batch(updates: list) -> list:
     """Updates multiple clients in a single transaction. Returns list of updated records."""
     updated_records = []
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         for data in updates:
@@ -322,20 +335,21 @@ def update_clients_batch(updates: list) -> list:
                 "email": data.get("email", existing["email"]).strip(),
                 "cc": data.get("cc", existing["cc"]).strip(),
                 "phone": data.get("phone", existing["phone"]).strip(),
+                "group_of": data.get("group_of", existing["group_of"]).strip(),
             }
             conn.execute(
-                "UPDATE clients SET name=?, email=?, cc=?, phone=? WHERE id=?",
-                (updated["name"], updated["email"], updated["cc"], updated["phone"], client_id)
+                "UPDATE clients SET name=?, email=?, cc=?, phone=?, group_of=? WHERE id=?",
+                (updated["name"], updated["email"], updated["cc"], updated["phone"], updated["group_of"], client_id)
             )
             updated_records.append({**updated, "id": client_id, "added_at": existing["added_at"]})
         conn.commit()
-        trigger_continuous_backup()
         return updated_records
     finally:
         conn.close()
 
 def update_client(client_id: str, data: dict) -> dict:
     """Updates an existing client. Returns updated record or None if not found."""
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         existing = conn.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
@@ -347,13 +361,13 @@ def update_client(client_id: str, data: dict) -> dict:
             "email": data.get("email", existing["email"]).strip(),
             "cc": data.get("cc", existing["cc"]).strip(),
             "phone": data.get("phone", existing["phone"]).strip(),
+            "group_of": data.get("group_of", existing["group_of"]).strip(),
         }
         conn.execute(
-            "UPDATE clients SET name=?, email=?, cc=?, phone=? WHERE id=?",
-            (updated["name"], updated["email"], updated["cc"], updated["phone"], client_id)
+            "UPDATE clients SET name=?, email=?, cc=?, phone=?, group_of=? WHERE id=?",
+            (updated["name"], updated["email"], updated["cc"], updated["phone"], updated["group_of"], client_id)
         )
         conn.commit()
-        trigger_continuous_backup()
 
         # Return the full updated record
         row = conn.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
@@ -364,14 +378,28 @@ def update_client(client_id: str, data: dict) -> dict:
 
 def delete_client(client_id: str) -> bool:
     """Deletes a client by ID. Returns True if deleted, False if not found."""
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         cursor = conn.execute("DELETE FROM clients WHERE id = ?", (client_id,))
         conn.commit()
         deleted = cursor.rowcount > 0
-        if deleted:
-            trigger_continuous_backup()
         return deleted
+    finally:
+        conn.close()
+
+def delete_clients_batch(client_ids: list) -> int:
+    """Deletes multiple clients in a single transaction. Returns count of deleted records."""
+    if not client_ids:
+        return 0
+    trigger_continuous_backup()
+    conn = _get_conn()
+    try:
+        placeholders = ','.join(['?'] * len(client_ids))
+        cursor = conn.execute(f"DELETE FROM clients WHERE id IN ({placeholders})", client_ids)
+        count = cursor.rowcount
+        conn.commit()
+        return count
     finally:
         conn.close()
 
@@ -397,6 +425,7 @@ def log_dispatch(task_id: str, sender_email: str, recipient_name: str,
                  recipient_email: str, cc_email: str, template_name: str,
                  file_names: str, status: str, error_message: str = ""):
     """Logs a dispatch event to the history table."""
+    trigger_continuous_backup()
     conn = _get_conn()
     try:
         conn.execute(
@@ -418,7 +447,6 @@ def log_dispatch(task_id: str, sender_email: str, recipient_name: str,
             )
         )
         conn.commit()
-        trigger_continuous_backup()
     finally:
         conn.close()
 
@@ -443,6 +471,7 @@ def get_history(limit: int = 100, offset: int = 0):
 # Paths for the dual-backup strategy
 CONTINUOUS_BACKUP_PATH = os.path.join(BASE_DIR, "app_data_continuous.db")
 PRE_IMPORT_BACKUP_PATH = os.path.join(BASE_DIR, "app_data_pre_import.db")
+INTERVAL_BACKUP_PATH = os.path.join(BASE_DIR, "app_data_interval.db")
 
 # Map of exportable table names to their column definitions
 EXPORTABLE_TABLES = {
@@ -452,7 +481,7 @@ EXPORTABLE_TABLES = {
     },
     "clients": {
         "label": "Client Registry",
-        "columns": ["id", "name", "email", "cc", "phone", "added_at"],
+        "columns": ["id", "name", "email", "cc", "phone", "group_of", "added_at"],
     },
     "dispatch_history": {
         "label": "Dispatch History",
@@ -484,29 +513,65 @@ def create_pre_import_backup():
     return False
 
 
+def trigger_interval_backup():
+    """Creates a snapshot of the database based on the interval timer."""
+    try:
+        if os.path.exists(DB_PATH):
+            shutil.copy2(DB_PATH, INTERVAL_BACKUP_PATH)
+    except Exception as e:
+        print(f"[Backup] Warning: Interval backup failed: {e}")
+
 def get_available_backups():
     """Returns metadata about all available backup files."""
     backups = []
+    
+    label_map = {
+        "pre_import": "Pre-Import Checkpoint",
+        "continuous": "Latest Auto-Backup",
+        "interval": "Interval Auto-Backup"
+    }
+
     for path, backup_type in [
         (PRE_IMPORT_BACKUP_PATH, "pre_import"),
         (CONTINUOUS_BACKUP_PATH, "continuous"),
+        (INTERVAL_BACKUP_PATH, "interval"),
     ]:
         if os.path.exists(path):
             stat = os.stat(path)
             backups.append({
                 "type": backup_type,
-                "label": "Pre-Import Checkpoint" if backup_type == "pre_import" else "Latest Auto-Backup",
+                "label": label_map.get(backup_type, backup_type),
                 "timestamp": datetime.fromtimestamp(stat.st_mtime).isoformat(),
                 "size_bytes": stat.st_size,
                 "size_display": f"{stat.st_size / 1024:.1f} KB",
+                "exists": True
             })
+        else:
+            backups.append({
+                "type": backup_type,
+                "label": label_map.get(backup_type, backup_type),
+                "timestamp": "",
+                "size_bytes": 0,
+                "size_display": "Not created yet",
+                "exists": False
+            })
+    
+    # Sort newest first (empty timestamp strings will sort to the bottom)
+    backups.sort(key=lambda x: x["timestamp"], reverse=True)
     return backups
 
 
 def restore_backup(backup_type: str):
     """Restores from a specified backup type. Returns True on success."""
-    source = PRE_IMPORT_BACKUP_PATH if backup_type == "pre_import" else CONTINUOUS_BACKUP_PATH
-    if not os.path.exists(source):
+    source_path = ""
+    if backup_type == "pre_import":
+        source_path = PRE_IMPORT_BACKUP_PATH
+    elif backup_type == "continuous":
+        source_path = CONTINUOUS_BACKUP_PATH
+    elif backup_type == "interval":
+        source_path = INTERVAL_BACKUP_PATH
+        
+    if not source_path or not os.path.exists(source_path):
         return False, f"Backup file not found: {backup_type}"
     try:
         # Clean up WAL/SHM files to prevent corruption
@@ -514,7 +579,7 @@ def restore_backup(backup_type: str):
             wal_path = DB_PATH + suffix
             if os.path.exists(wal_path):
                 os.remove(wal_path)
-        shutil.copy2(source, DB_PATH)
+        shutil.copy2(source_path, DB_PATH)
         print(f"[Backup] Restored from {backup_type} backup.")
         return True, "Database restored successfully."
     except Exception as e:

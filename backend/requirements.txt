@@ -7,3 +7,4 @@ websockets
 pystray
 Pillow
 pywebview
+reportlab
