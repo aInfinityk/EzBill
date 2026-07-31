@@ -32,7 +32,7 @@
 - [X] **Smart Window Persistence**: Size and position saved to SQLite across launches.
 - [X] **Native Registry Support**: "Launch on Startup" via Windows Registry manipulation (`NativeAPI.set_auto_start()`).
 - [X] **Auto-Port Discovery**: Scans 8000–8050 for free port on startup.
-- [X] **Installer**: Inno Setup-based installer (`CommandCenter_Setup.exe`, 37.7 MB). Build pipeline: `npm build → PyInstaller → Inno Setup`.
+- [X] **Installer**: Inno Setup-based installer (`CommandCenter_Setup.exe`). Automated venv-isolated build pipeline: `npm build → PyInstaller (venv + hidden imports) → Inno Setup`.
 
 ---
 
@@ -113,8 +113,8 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 | Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 321 lines  |
 | Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 611 lines  |
 | Settings UI        | `frontend/src/components/Settings.jsx`         | 741 lines  |
-| Build Script       | `Installer/build.py`                           | 179 lines  |
+| Build Script       | `Installer/build.py`                           | 190 lines  |
 
 ---
 
-*Last updated: July 30, 2026*
+*Last updated: July 31, 2026*
