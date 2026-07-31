@@ -7,5 +7,4 @@ websockets
 pystray
 Pillow
 pywebview
-reportlab
 PyMuPDF

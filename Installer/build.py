@@ -82,11 +82,22 @@ def step_pyinstaller():
         f'--add-data="{ICON_PNG}{sep}."',
     ]
 
+    # Use backend venv python if available to ensure all installed packages are bundled
+    venv_python = os.path.join(BACKEND_DIR, "venv", "Scripts", "python.exe")
+    python_cmd = f'"{venv_python}"' if os.path.exists(venv_python) else "python"
+
+    hidden_imports = [
+        '--hidden-import="fitz"',
+        '--hidden-import="pymupdf"',
+        '--hidden-import="PyPDF2"',
+    ]
+
     cmd = " ".join([
-        "python -m PyInstaller",
+        f"{python_cmd} -m PyInstaller",
         "--noconsole",
         "--onefile",
         "--clean",
+        *hidden_imports,
         f'--name="{APP_NAME}"',
         f'--icon="{ICON_ICO}"',
         *add_data,
