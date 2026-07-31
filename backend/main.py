@@ -197,8 +197,10 @@ def highlight_remarks_in_pdf(pdf_path: str, color_hex: str = "#FFFF99"):
                     annot.set_colors(stroke=highlight_color)
                     annot.update()
 
-        doc.saveIncr()
+        temp_out = pdf_path + ".tmp"
+        doc.save(temp_out, garbage=4, deflate=True)
         doc.close()
+        shutil.move(temp_out, pdf_path)
     except Exception as e:
         print(f"[Highlight Error] Failed to highlight remarks: {e}")
 

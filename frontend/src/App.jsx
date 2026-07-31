@@ -143,7 +143,7 @@ function App() {
         </div>
         
         <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
-          <PDFSplitter onStatus={triggerStatus} />
+          <PDFSplitter settings={settings} onStatus={triggerStatus} />
         </div>
         
         <div style={{ display: activeTab === 'history' ? 'block' : 'none' }}>

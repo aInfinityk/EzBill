@@ -11,7 +11,7 @@ const HIGHLIGHT_PRESETS = [
   { name: 'Lavender',hex: '#D8B5FF' },
 ];
 
-export default function PDFSplitter({ onStatus }) {
+export default function PDFSplitter({ settings, onStatus }) {
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [savedPathUI, setSavedPathUI] = useState('');
@@ -28,17 +28,14 @@ export default function PDFSplitter({ onStatus }) {
   const [editingPath, setEditingPath] = useState(false);
   const [pathDraft, setPathDraft] = useState('');
 
-  // Load saved output path from settings
+  // Sync saved output path from global settings prop instantly
   useEffect(() => {
-    fetch(`${API_BASE}/settings`)
-      .then(r => r.json())
-      .then(data => {
-        const savedPath = data.studio_output_path || data.save_path || '';
-        setOutputPath(savedPath);
-        setPathDraft(savedPath);
-      })
-      .catch(() => {});
-  }, []);
+    if (settings) {
+      const savedPath = settings.studio_output_path || settings.save_path || '';
+      setOutputPath(savedPath);
+      setPathDraft(savedPath);
+    }
+  }, [settings]);
 
   const addFiles = (newFiles) => {
     const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
