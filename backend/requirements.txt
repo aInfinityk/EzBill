@@ -8,3 +8,4 @@ pystray
 Pillow
 pywebview
 reportlab
+PyMuPDF

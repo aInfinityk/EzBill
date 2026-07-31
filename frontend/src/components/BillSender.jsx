@@ -18,7 +18,6 @@ export default function BillSender({ settings, onStatus, isActive }) {
   const [manualSubject, setManualSubject] = useState('');
   const [manualBody, setManualBody] = useState('');
   const [isCustomized, setIsCustomized] = useState(false);
-  const [stampOverride, setStampOverride] = useState('auto');
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
   const [diffData, setDiffData] = useState(null);
   const [ccAction, setCcAction] = useState('append');
@@ -188,7 +187,6 @@ export default function BillSender({ settings, onStatus, isActive }) {
     formData.append('cc_email', ccEmail);
     formData.append('bill_type_id', billTypeId);
     formData.append('phone', phone);
-    formData.append('stamp_enabled', stampOverride);
     if (isCustomized || isManualEdit) {
       formData.append('subject', manualSubject);
       formData.append('body', manualBody);
@@ -474,14 +472,7 @@ export default function BillSender({ settings, onStatus, isActive }) {
         <div className="grid-2">
           <div>
             <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                <label style={{ margin: 0 }}>Service Account Profile</label>
-                {currentSender && (
-                  <span style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.4rem', color: currentSender.stamp_enabled && currentSender.stamp_path ? '#34d399' : 'var(--text-muted)' }}>
-                    ✍️ {currentSender.stamp_enabled && currentSender.stamp_path ? 'Digital Stamp Active' : 'No Stamp Configured'}
-                  </span>
-                )}
-              </div>
+              <label style={{ display: 'block', marginBottom: '0.25rem' }}>Service Account Profile</label>
               <select value={senderId} onChange={e => setSenderId(e.target.value)} required>
                 {settings.senders.map(s => (
                   <option key={s.id} value={s.id}>
@@ -490,24 +481,6 @@ export default function BillSender({ settings, onStatus, isActive }) {
                 ))}
               </select>
             </div>
-
-            {currentSender && currentSender.stamp_enabled && currentSender.stamp_path && (
-              <div className="form-group" style={{ background: 'rgba(52, 211, 153, 0.08)', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid rgba(52, 211, 153, 0.2)', marginBottom: '1rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.75rem', color: '#34d399', fontWeight: 500 }}>
-                    Digital Stamp Mode
-                  </span>
-                  <select 
-                    value={stampOverride} 
-                    onChange={e => setStampOverride(e.target.value)}
-                    style={{ width: 'auto', padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
-                  >
-                    <option value="auto">Apply Stamp (Default)</option>
-                    <option value="false">Skip Stamp for this dispatch</option>
-                  </select>
-                </div>
-              </div>
-            )}
 
             {/* Receiver Name — Autocomplete */}
             <div className="form-group" ref={nameDropRef}>

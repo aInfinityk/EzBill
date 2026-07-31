@@ -19,7 +19,8 @@
 - [X] **Multi-Sender Support**: Manage multiple company profiles and SMTP configs via the Settings panel.
 - [X] **Template Engine**: Dynamic subject/body formatting with `{name}` and `{company}` placeholders. Templates are assigned per-sender.
 - [X] **Smart PDF Naming**: Split PDF output files are auto-named as `Group_BuyerName - InvoiceNo.pdf` using Tally "Buyer" field extraction.
-- [X] **Signature/Stamp Placement**: Full implementation complete with backend `reportlab` + `PyPDF2` overlay engine, upload API, position/scale/page controls in Settings, and dispatch integration.
+- [X] **Document Studio**: One-stop PDF toolkit overhauling the Split PDF menu. Integrates Auto-Split, Auto-Rename toggle, and Remarks Highlighter (with 6 color presets, custom color picker, live preview box, and configurable output folder).
+- [X] **Native TDL Signature Integration**: Managed directly via Tally TDL for exact native company-based stamp rendering on exported invoices.
 
 ---
 
@@ -104,15 +105,16 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 
 | Component          | File                                             | Size       |
 | ------------------ | ------------------------------------------------ | ---------- |
-| Backend API        | `backend/main.py`                              | 940 lines  |
+| Backend API        | `backend/main.py`                              | 881 lines  |
 | Database Layer     | `backend/database.py`                          | 711 lines  |
 | Desktop Launcher   | `backend/launcher.py`                          | 253 lines  |
 | Design System      | `frontend/src/index.css`                       | 1347 lines |
-| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 840 lines  |
+| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 821 lines  |
+| Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 321 lines  |
 | Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 611 lines  |
-| Settings UI        | `frontend/src/components/Settings.jsx`         | 848 lines  |
+| Settings UI        | `frontend/src/components/Settings.jsx`         | 741 lines  |
 | Build Script       | `Installer/build.py`                           | 179 lines  |
 
 ---
 
-*Last updated: July 20, 2026*
+*Last updated: July 30, 2026*

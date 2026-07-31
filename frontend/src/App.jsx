@@ -110,8 +110,8 @@ function App() {
             className={`nav-btn ${activeTab === 'split' ? 'active' : ''}`}
             onClick={() => setActiveTab('split')}
           >
-            <span>📄</span>
-            <span className="nav-label">Split PDF</span>
+            <span>🛠️</span>
+            <span className="nav-label">PDF Studio</span>
           </button>
           
           <button 

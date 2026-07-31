@@ -23,16 +23,14 @@ from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel
 from PyPDF2 import PdfReader, PdfWriter
-from PIL import Image
-from reportlab.pdfgen import canvas
+import fitz
+
 
 import database
 
 APP_DIR = database.get_app_dir()
 TEMP_DIR = os.path.join(APP_DIR, "temp")
-STAMPS_DIR = os.path.join(APP_DIR, "stamps")
 os.makedirs(TEMP_DIR, exist_ok=True)
-os.makedirs(STAMPS_DIR, exist_ok=True)
 
 class OpenFolderRequest(BaseModel):
     path: str
@@ -131,97 +129,78 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Stamp & Signature Engine ---
-app.mount("/api/stamp/files", StaticFiles(directory=STAMPS_DIR), name="stamp_files")
-
-def apply_stamp_to_pdf(input_pdf_path: str, output_pdf_path: str, stamp_image_path: str, position: str = "bottom-right", scale: float = 0.25, apply_pages: str = "all") -> bool:
-    """Overlays a signature/stamp image onto a PDF using reportlab + PyPDF2."""
-    if not stamp_image_path or not os.path.exists(stamp_image_path):
-        return False
-    try:
-        reader = PdfReader(input_pdf_path)
-        writer = PdfWriter()
-        total_pages = len(reader.pages)
-        
-        with Image.open(stamp_image_path) as img:
-            orig_w, orig_h = img.size
-        
-        for i, page in enumerate(reader.pages):
-            should_stamp = (
-                apply_pages == "all" or
-                (apply_pages == "first" and i == 0) or
-                (apply_pages == "last" and i == total_pages - 1)
-            )
-            
-            if should_stamp:
-                page_w = float(page.mediabox.width)
-                page_h = float(page.mediabox.height)
-                
-                stamp_w = page_w * float(scale)
-                aspect_ratio = orig_h / orig_w if orig_w > 0 else 1.0
-                stamp_h = stamp_w * aspect_ratio
-                margin = 20.0
-                
-                pos = (position or "bottom-right").lower()
-                if pos == "bottom-right":
-                    stamp_x = page_w - stamp_w - margin
-                    stamp_y = margin
-                elif pos == "bottom-left":
-                    stamp_x = margin
-                    stamp_y = margin
-                elif pos == "top-right":
-                    stamp_x = page_w - stamp_w - margin
-                    stamp_y = page_h - stamp_h - margin
-                elif pos == "top-left":
-                    stamp_x = margin
-                    stamp_y = page_h - stamp_h - margin
-                elif pos == "center":
-                    stamp_x = (page_w - stamp_w) / 2
-                    stamp_y = (page_h - stamp_h) / 2
-                else:
-                    stamp_x = page_w - stamp_w - margin
-                    stamp_y = margin
-                
-                packet = io.BytesIO()
-                can = canvas.Canvas(packet, pagesize=(page_w, page_h))
-                can.drawImage(stamp_image_path, stamp_x, stamp_y, width=stamp_w, height=stamp_h, mask='auto', preserveAspectRatio=True)
-                can.save()
-                packet.seek(0)
-                
-                overlay_reader = PdfReader(packet)
-                overlay_page = overlay_reader.pages[0]
-                page.merge_page(overlay_page)
-            
-            writer.add_page(page)
-            
-        with open(output_pdf_path, "wb") as f:
-            writer.write(f)
-        return True
-    except Exception as e:
-        print(f"[Stamp Error] Failed to apply stamp to PDF: {e}")
-        return False
-
-@app.post("/api/stamp/upload")
-async def upload_stamp(file: UploadFile = File(...)):
-    allowed_exts = [".png", ".jpg", ".jpeg", ".webp"]
-    ext = os.path.splitext(file.filename)[1].lower()
-    if ext not in allowed_exts:
-        raise HTTPException(status_code=400, detail="Invalid image format. PNG, JPG, or WEBP required.")
-    
-    filename = f"stamp_{uuid.uuid4().hex[:8]}{ext}"
-    dest_path = os.path.join(STAMPS_DIR, filename)
-    
-    with open(dest_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    return {
-        "status": "success",
-        "filename": filename,
-        "path": dest_path,
-        "url": f"/api/stamp/files/{filename}"
-    }
 
 # --- Helper Logic ---
+
+def hex_to_rgb_float(hex_color: str):
+    """Convert hex color string (e.g. '#FFFF99') to float tuple (0-1 range)."""
+    hex_color = hex_color.lstrip('#')
+    if len(hex_color) != 6:
+        return (1.0, 1.0, 0.6)  # fallback to light yellow
+    r = int(hex_color[0:2], 16) / 255.0
+    g = int(hex_color[2:4], 16) / 255.0
+    b = int(hex_color[4:6], 16) / 255.0
+    return (r, g, b)
+
+def highlight_remarks_in_pdf(pdf_path: str, color_hex: str = "#FFFF99"):
+    """
+    Highlights the remarks block (between 'Remarks:' and 'Company's PAN') with a given color.
+    Operates in-place on the PDF.
+    """
+    try:
+        highlight_color = hex_to_rgb_float(color_hex)
+        doc = fitz.open(pdf_path)
+        
+        for page in doc:
+            remarks_instances = page.search_for("Remarks:")
+            pan_instances = page.search_for("Company's PAN")
+
+            if remarks_instances and pan_instances:
+                remarks_rect = remarks_instances[0]
+                pan_rect = pan_instances[0]
+                
+                start_y = remarks_rect.y1
+                end_y = pan_rect.y0
+
+                words = page.get_text("words")
+                
+                # Remarks are always on the left column, bank details on the right.
+                # Find the actual column boundary by locating "Company's Bank" text,
+                # which always starts the right column. Fall back to the "Remarks:" 
+                # label's right edge + a generous margin if not found.
+                bank_instances = page.search_for("Company's Bank")
+                if bank_instances:
+                    x_boundary = bank_instances[0].x0 - 2
+                else:
+                    x_boundary = remarks_rect.x0 + (page.rect.width - remarks_rect.x0) / 2
+                
+                # Group words into lines based on their vertical overlap
+                lines = {}
+                for word in words:
+                    x0, y0, x1, y1, text, _, _, _ = word
+                    if y0 >= start_y - 2 and y1 <= end_y + 2 and x0 < x_boundary:
+                        line_key = round((y0 + y1) / 2 / 5) * 5
+                        if line_key not in lines:
+                            lines[line_key] = []
+                        lines[line_key].append(fitz.Rect(x0, y0, x1, y1))
+                
+                for line_key, rects in lines.items():
+                    if not rects:
+                        continue
+                    x0 = min([r.x0 for r in rects])
+                    y0 = min([r.y0 for r in rects])
+                    x1 = max([r.x1 for r in rects])
+                    y1 = max([r.y1 for r in rects])
+                    
+                    line_rect = fitz.Rect(x0, y0, x1, y1)
+                    annot = page.add_highlight_annot(line_rect)
+                    annot.set_colors(stroke=highlight_color)
+                    annot.update()
+
+        doc.saveIncr()
+        doc.close()
+    except Exception as e:
+        print(f"[Highlight Error] Failed to highlight remarks: {e}")
 
 def extract_name_from_pdf(pdf_file_obj):
     """
@@ -653,14 +632,23 @@ async def analyze_pdf(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/split-pdf")
-async def split_pdf(files: List[UploadFile] = File(...)):
-    split_dir = os.path.join(TEMP_DIR, "split_output")
-    os.makedirs(split_dir, exist_ok=True)
-    for f in glob.glob(os.path.join(split_dir, "*.pdf")):
+@app.post("/api/process-pdf")
+async def process_pdf(
+    files: List[UploadFile] = File(...),
+    enable_rename: str = Form("true"),
+    enable_highlight: str = Form("false"),
+    highlight_color: str = Form("#FFFF99"),
+    output_path: str = Form("")
+):
+    rename = enable_rename.lower() == "true"
+    highlight = enable_highlight.lower() == "true"
+    
+    process_dir = os.path.join(TEMP_DIR, "process_output")
+    os.makedirs(process_dir, exist_ok=True)
+    for f in glob.glob(os.path.join(process_dir, "*.pdf")):
         try: os.remove(f)
         except: pass
-            
+             
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
     
@@ -669,13 +657,20 @@ async def split_pdf(files: List[UploadFile] = File(...)):
     client_group_map = {}
     for c in all_clients:
         client_group_map[c["name"].strip().lower()] = (c.get("group_of") or "").strip()
-            
-    used_names = {} # Track duplicates for multi-page scenarios
+             
+    used_names = {} # Track duplicates
+    file_count = 0
 
     for file in files:
         file_path = await save_upload_file(file, TEMP_DIR)
+        
+        # Apply highlight to the source file first (before splitting)
+        if highlight:
+            highlight_remarks_in_pdf(file_path, highlight_color)
+        
         reader = PdfReader(file_path)
         base_filename = os.path.splitext(os.path.basename(file_path))[0]
+        is_single_page = len(reader.pages) == 1
         
         for i, page in enumerate(reader.pages):
             writer = PdfWriter()
@@ -686,40 +681,35 @@ async def split_pdf(files: List[UploadFile] = File(...)):
             extracted_name = None
             extracted_invoice = None
             
-            if page_text:
+            if page_text and rename:
                 page_lines = page_text.split('\n')
                 for idx, line in enumerate(page_lines):
                     # Extract buyer name (match "Buyer" but not "Buyer's Order No.")
                     if "Buyer" in line and "Buyer's Order" not in line and idx + 1 < len(page_lines) and not extracted_name:
                         extracted_name = page_lines[idx+1].strip()
-                        # Clean name (alphanumeric + safe chars)
                         extracted_name = "".join([c for c in extracted_name if c.isalnum() or c in (' ', '-', '_')]).strip()
                         if not extracted_name or "Invoice" in extracted_name or "GSTIN" in extracted_name:
                             extracted_name = None
                     
-                    # Extract invoice number (e.g. "Invoice No.  26-27/001")
+                    # Extract invoice number
                     if "Invoice No." in line and not extracted_invoice:
-                        # Try to get number from the same line after "Invoice No."
                         parts = line.split("Invoice No.")
                         if len(parts) > 1:
                             inv_num = parts[1].strip().split()[0] if parts[1].strip() else None
                             if inv_num:
                                 extracted_invoice = "".join([c for c in inv_num if c.isalnum() or c in ('-', '/')]).strip()
-                        # If not found on same line, check next line
                         if not extracted_invoice and idx + 1 < len(page_lines):
                             inv_num = page_lines[idx+1].strip().split()[0] if page_lines[idx+1].strip() else None
                             if inv_num:
                                 extracted_invoice = "".join([c for c in inv_num if c.isalnum() or c in ('-', '/')]).strip()
                 
-                # Sanitize invoice number for Windows filenames (/ is illegal)
                 if extracted_invoice:
                     extracted_invoice = extracted_invoice.replace('/', '-')
             
-            # --- Build filename: Group_BuyerName - InvoiceNo.pdf ---
+            # --- Build filename ---
             name_parts = []
             
             if extracted_name:
-                # Look up group from registry
                 group = client_group_map.get(extracted_name.lower(), "")
                 if group:
                     name_parts.append(f"{group}_{extracted_name}")
@@ -730,10 +720,12 @@ async def split_pdf(files: List[UploadFile] = File(...)):
                     filename_base = f"{' '.join(name_parts)} - {extracted_invoice}"
                 else:
                     filename_base = ' '.join(name_parts)
+            elif is_single_page:
+                # Single-page: keep original filename
+                filename_base = base_filename
             else:
                 filename_base = f"{base_filename}_page_{i+1:03d}"
             
-            # Sanitize filename for Windows (remove any remaining illegal chars)
             filename_base = "".join([c for c in filename_base if c.isalnum() or c in (' ', '-', '_', '.')]).strip()
             
             # Handle duplicates
@@ -744,18 +736,22 @@ async def split_pdf(files: List[UploadFile] = File(...)):
                 used_names[filename_base] = 1
                 output_filename = f"{filename_base}.pdf"
             
-            out_path = os.path.join(split_dir, output_filename)
+            out_path = os.path.join(process_dir, output_filename)
             with open(out_path, "wb") as f:
                 writer.write(f)
+            file_count += 1
             
+    # Determine save location
     settings = database.get_settings() or {}
-    save_path = settings.get("save_path", "").strip()
+    save_path = output_path.strip() if output_path.strip() else settings.get("studio_output_path", "").strip()
+    if not save_path or not os.path.isdir(save_path):
+        save_path = settings.get("save_path", "").strip()
     if not save_path or not os.path.isdir(save_path):
         save_path = os.path.join(os.path.expanduser('~'), 'Downloads')
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    archive_base = os.path.join(save_path, f"split_bills_{timestamp}")
-    shutil.make_archive(base_name=archive_base, format="zip", root_dir=split_dir)
-    return {"status": "success", "saved_path": archive_base + ".zip"}
+    archive_base = os.path.join(save_path, f"processed_bills_{timestamp}")
+    shutil.make_archive(base_name=archive_base, format="zip", root_dir=process_dir)
+    return {"status": "success", "saved_path": archive_base + ".zip", "file_count": file_count}
 
 @app.post("/api/open-folder")
 def open_folder(req: OpenFolderRequest):
@@ -870,7 +866,7 @@ async def send_bill(
     phone: str = Form(""),
     subject: Optional[str] = Form(None),
     body: Optional[str] = Form(None),
-    stamp_enabled: Optional[str] = Form(None),
+
     files: List[UploadFile] = File(...)
 ):
     settings = database.get_settings() or {}
@@ -883,23 +879,6 @@ async def send_bill(
     company_name = sender.get("company_name", settings.get("company_name", "RAJANI & CO."))
     task_id = str(uuid.uuid4())
     
-    # Check stamp configuration
-    should_stamp = False
-    if stamp_enabled == "true":
-        should_stamp = True
-    elif stamp_enabled == "false":
-        should_stamp = False
-    else:
-        should_stamp = sender.get("stamp_enabled", False)
-        
-    stamp_file = sender.get("stamp_path", "")
-    if stamp_file and not os.path.isabs(stamp_file):
-        stamp_file = os.path.join(STAMPS_DIR, stamp_file)
-        
-    stamp_pos = sender.get("stamp_position", "bottom-right")
-    stamp_scale = sender.get("stamp_scale", 0.25)
-    stamp_pages = sender.get("stamp_pages", "all")
-    
     # Isolate files for the background task
     temp_files = []
     task_temp_dir = os.path.join(TEMP_DIR, task_id)
@@ -909,12 +888,6 @@ async def send_bill(
         temp_path = os.path.join(task_temp_dir, f.filename)
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(f.file, buffer)
-            
-        if should_stamp and stamp_file and os.path.exists(stamp_file) and temp_path.lower().endswith(".pdf"):
-            stamped_path = temp_path + ".stamped.pdf"
-            if apply_stamp_to_pdf(temp_path, stamped_path, stamp_file, position=stamp_pos, scale=stamp_scale, apply_pages=stamp_pages):
-                os.replace(stamped_path, temp_path)
-                
         temp_files.append(temp_path)
     
     background_tasks.add_task(send_bill_task, task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, subject, body)
