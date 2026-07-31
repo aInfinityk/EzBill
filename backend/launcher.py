@@ -106,26 +106,40 @@ class CommandCenterApp:
         self.window = None
         self._lock_socket = None
 
+    def _single_instance_listener(self):
+        while True:
+            try:
+                conn, addr = self._lock_socket.accept()
+                data = conn.recv(1024).decode()
+                if data == "WAKE_UP":
+                    self._on_open()
+                conn.close()
+            except:
+                break
+
     def _check_single_instance(self):
         """Ensure only one instance of the app is running."""
         try:
             self._lock_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            
-            # Windows-specific: SO_EXCLUSIVEADDRUSE ensures no other app can hijack the port
-            if os.name == 'nt':
-                # Constant value for SO_EXCLUSIVEADDRUSE is -128 or 0x80000000 depending on platform
-                # but usually we can just rely on bind() failure if REUSEADDR is NOT set.
-                pass 
-            
-            # Remove SO_REUSEADDR to ensure exclusivity on all platforms
-            # self._lock_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            
             self._lock_socket.bind((self.HOST, self.LOCK_PORT))
-            # We don't necessarily need to listen, but it keeps the port 'busy'
-            self._lock_socket.listen(1)
+            self._lock_socket.listen(5)
+            
+            # Start background thread to listen for wake up calls
+            t = threading.Thread(target=self._single_instance_listener, daemon=True)
+            t.start()
+            
             return True
         except:
-            # Port is already bound, meaning another instance is running
+            # Port is already bound, meaning another instance is running.
+            # Connect to it and tell it to wake up.
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.settimeout(2.0)
+                s.connect((self.HOST, self.LOCK_PORT))
+                s.sendall(b"WAKE_UP")
+                s.close()
+            except:
+                pass
             return False
 
     # --- Server ---
@@ -134,10 +148,10 @@ class CommandCenterApp:
         uvicorn.run(app, host=self.HOST, port=self.PORT, log_level="warning")
 
     # --- Tray Icon ---
-    def _create_tray(self):
+    def _tray_worker(self):
         icon_path = get_resource_path("icon.png")
         if not os.path.exists(icon_path):
-            return  # Skip tray if icon is missing
+            return
 
         try:
             img = Image.open(icon_path)
@@ -151,11 +165,13 @@ class CommandCenterApp:
                 ),
             )
             self.tray_icon.onclick = self._on_open
-            
-            tray_thread = threading.Thread(target=self.tray_icon.run, daemon=True)
-            tray_thread.start()
+            self.tray_icon.run()
         except Exception as e:
             print(f"[Tray Warning] Could not start tray icon: {e}")
+
+    def _create_tray(self):
+        tray_thread = threading.Thread(target=self._tray_worker, daemon=True)
+        tray_thread.start()
 
     def _on_open(self, icon=None, item=None):
         if self.window:

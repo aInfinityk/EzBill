@@ -14,6 +14,7 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [status, setStatus] = useState(null);
   const [settings, setSettings] = useState(null);
+  const [isAppLoaded, setIsAppLoaded] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark');
   const [logoClicks, setLogoClicks] = useState(0);
   const [showEgg, setShowEgg] = useState(false);
@@ -38,7 +39,11 @@ function App() {
         }));
         setSettings(data);
       })
-      .catch(err => console.error("Critical: Failed to sync system configuration.", err));
+      .catch(err => console.error("Critical: Failed to sync system configuration.", err))
+      .finally(() => {
+        // Ensure a minimal splash time to avoid flash of unstyled content
+        setTimeout(() => setIsAppLoaded(true), 400);
+      });
   };
 
   useEffect(() => {
@@ -67,6 +72,31 @@ function App() {
   };
 
   const clearStatus = () => setStatus(null);
+
+  if (!isAppLoaded) {
+    return (
+      <div style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        height: '100vh', width: '100vw', background: 'var(--bg-darker)', color: 'var(--primary)',
+        fontFamily: "'Outfit', sans-serif"
+      }}>
+        <div style={{
+          width: '60px', height: '60px', border: '4px solid var(--glass-border)',
+          borderTopColor: 'var(--primary)', borderRadius: '50%',
+          animation: 'spin 1s linear infinite'
+        }} />
+        <h2 style={{ marginTop: '2rem', animation: 'pulse 2s infinite ease-in-out', fontWeight: 500, letterSpacing: '1px' }}>
+          Command Center is Initializing...
+        </h2>
+        <style>
+          {`
+            @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+            @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+          `}
+        </style>
+      </div>
+    );
+  }
 
   return (
     <div className="app-container">

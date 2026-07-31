@@ -12,7 +12,7 @@ backend/temp/
 build/
 dist/
 *.spec
-Installer/output/
+Installer/
 
 # SQLite Databases & Backups
 backend/*.db
