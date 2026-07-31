@@ -139,39 +139,40 @@ class CommandCenterApp:
         if not os.path.exists(icon_path):
             return  # Skip tray if icon is missing
 
-        img = Image.open(icon_path)
-        self.tray_icon = Icon(
-            "Command Center",
-            img,
-            "Command Center",
-            menu=Menu(
-                MenuItem("Open Dashboard", self._on_open),
-                MenuItem("Exit", self._on_exit),
-            ),
-        )
-        # Clicking the tray icon itself (default action)
-        self.tray_icon.onclick = self._on_open
-        
-        tray_thread = threading.Thread(target=self.tray_icon.run, daemon=True)
-        tray_thread.start()
+        try:
+            img = Image.open(icon_path)
+            self.tray_icon = Icon(
+                "Command Center",
+                img,
+                "Command Center",
+                menu=Menu(
+                    MenuItem("Open Dashboard", self._on_open),
+                    MenuItem("Exit", self._on_exit),
+                ),
+            )
+            self.tray_icon.onclick = self._on_open
+            
+            tray_thread = threading.Thread(target=self.tray_icon.run, daemon=True)
+            tray_thread.start()
+        except Exception as e:
+            print(f"[Tray Warning] Could not start tray icon: {e}")
 
     def _on_open(self, icon=None, item=None):
         if self.window:
-            self.window.restore()
-            self.window.show()
+            try:
+                self.window.show()
+                self.window.restore()
+            except Exception as e:
+                print(f"[Window Error] Restore failed: {e}")
 
     def _on_closing(self):
         """Intercepts window close to hide to tray instead."""
-        # Save window state before hiding
         try:
-            # We use try/except because if window is destroyed or in a weird state, 
-            # accessing these properties might fail.
             width = self.window.width
             height = self.window.height
             x = self.window.x
             y = self.window.y
             
-            # Don't save if it's minimized (x/y might be -32000 on some Windows versions)
             if x is not None and x > -10000:
                 state = {
                     "width": width,
@@ -183,26 +184,39 @@ class CommandCenterApp:
         except Exception as e:
             print(f"Window State Save Error: {e}")
 
-        self.window.hide()
+        try:
+            self.window.hide()
+        except Exception as e:
+            print(f"Window Hide Error: {e}")
         return False # Prevents window destruction
 
     def _on_exit(self, icon=None, item=None):
         """Fully terminate the application."""
-        if self.tray_icon:
-            self.tray_icon.stop()
-        if self.window:
-            # We destroy instead of hide to allow full shutdown
-            self.window.destroy()
+        try:
+            if self.tray_icon:
+                self.tray_icon.stop()
+        except:
+            pass
+        try:
+            if self.window:
+                self.window.destroy()
+        except:
+            pass
         if self._lock_socket:
-            self._lock_socket.close()
+            try: self._lock_socket.close()
+            except: pass
         os._exit(0)
+
+    def _on_webview_started(self):
+        """Callback run once pywebview GUI thread is fully initialized."""
+        # Initialize system tray only AFTER webview has initialized COM & UI engine
+        self._create_tray()
 
     # --- Main Loop ---
     def run(self):
         # 1. Single Instance Check (Ensures only one Command Center is open)
         if not self._check_single_instance():
             print("[INFO] Another instance is already running. Exiting.")
-            # We don't use sys.exit here because we want a clean background exit
             os._exit(0)
 
         # 2. Initialize database
@@ -217,10 +231,7 @@ class CommandCenterApp:
             print("[FATAL] Server failed to start.")
             os._exit(1)
 
-        # 5. System tray
-        self._create_tray()
-
-        # 6. Open native window
+        # 5. Open native window
         api = NativeAPI(None)
         
         # Load last window state
@@ -242,7 +253,8 @@ class CommandCenterApp:
         # Register the closing event handler
         self.window.events.closing += self._on_closing
         
-        webview.start()
+        # Start webview and launch tray icon once GUI engine is ready
+        webview.start(func=self._on_webview_started)
 
         # Shutdown
         self._on_exit()

@@ -60,10 +60,11 @@ DEFAULT_SETTINGS = {
 
 
 def _get_conn():
-    """Returns a new connection to the SQLite database."""
-    conn = sqlite3.connect(DB_PATH)
+    """Returns a new connection to the SQLite database with 30s lock timeout."""
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row  # Enable dict-like row access
-    conn.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging for safety
+    conn.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging for concurrency
+    conn.execute("PRAGMA busy_timeout=30000")  # 30-second busy timeout for locks
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
