@@ -319,7 +319,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               <div className="toggle-row">
                 <div>
                     <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>Launch on Startup</p>
-                    <p className="text-muted" style={{ fontSize: '0.8rem' }}>Automatically start Command Center when Windows boots.</p>
+                    <p className="text-muted" style={{ fontSize: '0.8rem' }}>Automatically start EzBill when Windows boots.</p>
                 </div>
                 <label className="toggle-switch">
                   <input 

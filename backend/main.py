@@ -559,7 +559,7 @@ def export_database(data: dict = Body(...)):
     # Generate backup content
     export_data = database.export_tables(table_list)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"CommandCenter_Backup_{timestamp}.json"
+    filename = f"EzBill_Backup_{timestamp}.json"
     full_path = os.path.join(save_path, filename)
     
     try:

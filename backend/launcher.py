@@ -1,5 +1,5 @@
 """
-launcher.py — Desktop Application Wrapper for Command Center
+launcher.py — Desktop Application Wrapper for EzBill
 
 This is the entry point for the standalone .exe build.
 It starts the FastAPI server in a background thread, opens a native
@@ -74,7 +74,7 @@ class NativeAPI:
         """Adds or removes the application from Windows Startup registry."""
         import winreg
         key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
-        app_name = "CommandCenter"
+        app_name = "EzBill"
         # Only works for the compiled EXE
         exe_path = sys.executable if getattr(sys, 'frozen', False) else None
         if not exe_path:
@@ -93,7 +93,7 @@ class NativeAPI:
             print(f"Auto-start Error: {e}")
             return False
 
-class CommandCenterApp:
+class EzBillApp:
     """Orchestrates the full desktop application lifecycle."""
 
     HOST = "127.0.0.1"
@@ -105,6 +105,30 @@ class CommandCenterApp:
         self.tray_icon = None
         self.window = None
         self._lock_socket = None
+        self._window_state = {"width": 1280, "height": 860, "x": None, "y": None}
+        self._save_timer = None
+
+    def _on_resized(self, width, height):
+        self._window_state["width"] = width
+        self._window_state["height"] = height
+        self._schedule_save()
+
+    def _on_moved(self, x, y):
+        self._window_state["x"] = x
+        self._window_state["y"] = y
+        self._schedule_save()
+
+    def _schedule_save(self):
+        if self._save_timer:
+            self._save_timer.cancel()
+        self._save_timer = threading.Timer(1.0, self._save_state)
+        self._save_timer.start()
+
+    def _save_state(self):
+        try:
+            database.save_setting("window_state", self._window_state)
+        except Exception as e:
+            print(f"Save state error: {e}")
 
     def _single_instance_listener(self):
         while True:
@@ -156,9 +180,9 @@ class CommandCenterApp:
         try:
             img = Image.open(icon_path)
             self.tray_icon = Icon(
-                "Command Center",
+                "EzBill",
                 img,
-                "Command Center",
+                "EzBill",
                 menu=Menu(
                     MenuItem("Open Dashboard", self._on_open),
                     MenuItem("Exit", self._on_exit),
@@ -183,23 +207,6 @@ class CommandCenterApp:
 
     def _on_closing(self):
         """Intercepts window close to hide to tray instead."""
-        try:
-            width = self.window.width
-            height = self.window.height
-            x = self.window.x
-            y = self.window.y
-            
-            if x is not None and x > -10000:
-                state = {
-                    "width": width,
-                    "height": height,
-                    "x": x,
-                    "y": y
-                }
-                database.save_setting("window_state", state)
-        except Exception as e:
-            print(f"Window State Save Error: {e}")
-
         try:
             self.window.hide()
         except Exception as e:
@@ -230,7 +237,7 @@ class CommandCenterApp:
 
     # --- Main Loop ---
     def run(self):
-        # 1. Single Instance Check (Ensures only one Command Center is open)
+        # 1. Single Instance Check (Ensures only one EzBill is open)
         if not self._check_single_instance():
             print("[INFO] Another instance is already running. Exiting.")
             os._exit(0)
@@ -254,7 +261,7 @@ class CommandCenterApp:
         saved_state = database.get_setting("window_state") or {"width": 1280, "height": 860, "x": None, "y": None}
         
         self.window = webview.create_window(
-            "Command Center",
+            "EzBill",
             f"http://{self.HOST}:{self.PORT}",
             width=saved_state.get("width", 1280),
             height=saved_state.get("height", 860),
@@ -268,6 +275,8 @@ class CommandCenterApp:
         
         # Register the closing event handler
         self.window.events.closing += self._on_closing
+        self.window.events.resized += self._on_resized
+        self.window.events.moved += self._on_moved
         
         # Start webview and launch tray icon once GUI engine is ready
         webview.start(func=self._on_webview_started)
@@ -277,4 +286,4 @@ class CommandCenterApp:
 
 
 if __name__ == "__main__":
-    CommandCenterApp().run()
+    EzBillApp().run()

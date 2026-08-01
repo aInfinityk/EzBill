@@ -1,5 +1,5 @@
 """
-database.py — SQLite Database Manager for Command Center V3.0 "Forge"
+database.py — SQLite Database Manager for EzBill V3.0 "Forge"
 
 Replaces JSON flat-file storage (registry.json, settings.json) with 
 Python's built-in sqlite3 module. Zero new dependencies.
@@ -22,8 +22,19 @@ import shutil
 def get_app_dir():
     """Returns the writable directory for app data (settings, DB, logs)."""
     if getattr(sys, 'frozen', False):
-        # Running as EXE: Use %APPDATA%/CommandCenter
-        app_data = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "CommandCenter")
+        # Running as EXE: Use %APPDATA%/EzBill
+        app_data = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "EzBill")
+        old_app_data = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "CommandCenter")
+        
+        # Migration from CommandCenter -> EzBill
+        if not os.path.exists(app_data) and os.path.exists(old_app_data):
+            try:
+                os.rename(old_app_data, app_data)
+            except Exception as e:
+                print(f"Failed to migrate database directory: {e}")
+                # Fallback to old dir if rename fails (e.g., file in use)
+                app_data = old_app_data
+        
         os.makedirs(app_data, exist_ok=True)
         return app_data
     else:
@@ -597,7 +608,7 @@ def export_tables(table_names: list) -> dict:
     try:
         result = {
             "_meta": {
-                "app": "CommandCenter",
+                "app": "EzBill",
                 "version": "4.0",
                 "exported_at": datetime.now().isoformat(),
                 "tables": table_names,
@@ -624,10 +635,10 @@ def validate_import_data(data: dict) -> tuple:
         return False, "Invalid format: expected a JSON object.", []
 
     if "_meta" not in data:
-        return False, "Missing '_meta' header. This does not appear to be a Command Center backup.", []
+        return False, "Missing '_meta' header. This does not appear to be an EzBill backup.", []
 
     meta = data.get("_meta", {})
-    if meta.get("app") != "CommandCenter":
+    if meta.get("app") not in ("EzBill", "CommandCenter"):
         return False, f"Unrecognized backup source: '{meta.get('app', 'unknown')}'.", []
 
     detected_tables = [key for key in data.keys() if key != "_meta" and key in EXPORTABLE_TABLES]

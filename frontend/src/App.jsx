@@ -78,15 +78,15 @@ function App() {
       <div style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         height: '100vh', width: '100vw', background: 'var(--bg-darker)', color: 'var(--primary)',
-        fontFamily: "'Outfit', sans-serif"
+        fontFamily: "'Inter', sans-serif"
       }}>
         <div style={{
           width: '60px', height: '60px', border: '4px solid var(--glass-border)',
           borderTopColor: 'var(--primary)', borderRadius: '50%',
           animation: 'spin 1s linear infinite'
         }} />
-        <h2 style={{ marginTop: '2rem', animation: 'pulse 2s infinite ease-in-out', fontWeight: 500, letterSpacing: '1px' }}>
-          Command Center is Initializing...
+        <h2 style={{ marginTop: '2rem', animation: 'pulse 2s infinite ease-in-out', fontWeight: 600, letterSpacing: '1px' }}>
+          EzBill is Initializing...
         </h2>
         <style>
           {`
@@ -107,7 +107,7 @@ function App() {
           {showEgg ? (
             <span style={{ display: 'inline-block', animation: 'fadeInDown 0.4s ease', color: 'var(--primary)', textShadow: '0 0 12px var(--primary)', whiteSpace: 'nowrap', fontSize: '1.2rem' }}>Made by aInfinityk</span>
           ) : (
-            <span>{sidebarCollapsed ? 'C' : 'Command Center'}</span>
+            <span>{sidebarCollapsed ? 'E' : 'EzBill'}</span>
           )}
         </div>
 

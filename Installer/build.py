@@ -1,5 +1,5 @@
 """
-build.py — Command Center Build System
+build.py — EzBill Build System
 
 Orchestrates the entire build pipeline:
   1. Builds the React frontend (if needed)
@@ -11,8 +11,8 @@ Usage:
     python Installer/build.py
 
 Output:
-    Installer/output/CommandCenter.exe          — Standalone app
-    Installer/output/CommandCenter_Setup.exe    — Windows Installer (if Inno Setup is installed)
+    Installer/output/EzBill.exe          — Standalone app
+    Installer/output/EzBill_Setup.exe    — Windows Installer (if Inno Setup is installed)
 """
 
 import os
@@ -28,7 +28,7 @@ OUTPUT_DIR = os.path.join(INSTALLER_DIR, "output")
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
 BACKEND_DIR = os.path.join(PROJECT_ROOT, "backend")
 
-APP_NAME = "CommandCenter"
+APP_NAME = "EzBill"
 ENTRY_SCRIPT = os.path.join(BACKEND_DIR, "launcher.py")
 ICON_ICO = os.path.join(ASSETS_DIR, "icon.ico")
 ICON_PNG = os.path.join(ASSETS_DIR, "icon.png")
@@ -112,6 +112,8 @@ def step_pyinstaller():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     if os.path.exists(built_exe):
+        if os.path.exists(target_exe):
+            os.remove(target_exe)
         shutil.move(built_exe, target_exe)
         print(f"  [OK] Moved to: Installer/output/{APP_NAME}.exe")
     else:
@@ -153,13 +155,13 @@ def step_inno_setup():
         print(f"    Installer/output/{APP_NAME}.exe")
         return
 
-    run(f'"{iscc}" "{ISS_SCRIPT}"', label="Inno Setup -> CommandCenter_Setup.exe")
+    run(f'"{iscc}" "{ISS_SCRIPT}"', label="Inno Setup -> EzBill_Setup.exe")
     print(f"  [OK] Installer created at: Installer/output/{APP_NAME}_Setup.exe")
 
 
 def main():
     print("=" * 46)
-    print("   Command Center - Build System")
+    print("   EzBill - Build System")
     print("=" * 46)
 
     # Verify prerequisites

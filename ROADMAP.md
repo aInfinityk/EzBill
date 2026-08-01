@@ -1,6 +1,6 @@
-# Project Command Center — Development Roadmap
+# Project EzBill — Development Roadmap
 
-> Tally Bill Dispatch Command Center v4.0
+> Tally Bill Dispatch EzBill v4.0
 > *Optimized for high-volume accounting workflows.*
 
 ---
@@ -32,7 +32,7 @@
 - [X] **Smart Window Persistence**: Size and position saved to SQLite across launches.
 - [X] **Native Registry Support**: "Launch on Startup" via Windows Registry manipulation (`NativeAPI.set_auto_start()`).
 - [X] **Auto-Port Discovery**: Scans 8000–8050 for free port on startup.
-- [X] **Installer**: Inno Setup-based installer (`CommandCenter_Setup.exe`). Automated venv-isolated build pipeline: `npm build → PyInstaller (venv + hidden imports) → Inno Setup`.
+- [X] **Installer**: Inno Setup-based installer (`EzBill_Setup.exe`). Automated venv-isolated build pipeline: `npm build → PyInstaller (venv + hidden imports) → Inno Setup`.
 
 ---
 
@@ -91,7 +91,7 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 
 ### Archived / Future Wishlist Features
 
-- [ ] **Live Tally XML Fetching & Nested Browsing**: Connect directly to local Tally Prime/ERP instance (default port 9000), support multi-level nested navigation of Groups, Ledgers, and Outstanding Vouchers directly inside Command Center, and sync contact cards with Registry.
+- [ ] **Live Tally XML Fetching & Nested Browsing**: Connect directly to local Tally Prime/ERP instance (default port 9000), support multi-level nested navigation of Groups, Ledgers, and Outstanding Vouchers directly inside EzBill, and sync contact cards with Registry.
 - [ ] **XML Ledger Extraction**: Offline robust parser for Tally-exported XML ledger files (as opposed to PDF text extraction).
 - [ ] **Advanced Analytics Dashboard**: Add data visualization charts for dispatch success rates, volume over time, sender performance.
 - [ ] **Pagination**: Server-side pagination for Registry and History lists to maintain performance as records scale.
@@ -117,4 +117,4 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 
 ---
 
-*Last updated: July 31, 2026*
+*Last updated: August 1, 2026*
