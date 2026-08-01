@@ -105,15 +105,15 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 
 | Component          | File                                             | Size       |
 | ------------------ | ------------------------------------------------ | ---------- |
-| Backend API        | `backend/main.py`                              | 881 lines  |
-| Database Layer     | `backend/database.py`                          | 711 lines  |
-| Desktop Launcher   | `backend/launcher.py`                          | 253 lines  |
-| Design System      | `frontend/src/index.css`                       | 1347 lines |
-| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 821 lines  |
-| Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 321 lines  |
-| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 611 lines  |
-| Settings UI        | `frontend/src/components/Settings.jsx`         | 741 lines  |
-| Build Script       | `Installer/build.py`                           | 190 lines  |
+| Backend API        | `backend/main.py`                              | 915 lines  |
+| Database Layer     | `backend/database.py`                          | 722 lines  |
+| Desktop Launcher   | `backend/launcher.py`                          | 289 lines  |
+| Design System      | `frontend/src/index.css`                       | 1344 lines |
+| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 813 lines  |
+| Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 345 lines  |
+| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 610 lines  |
+| Settings UI        | `frontend/src/components/Settings.jsx`         | 740 lines  |
+| Build Script       | `Installer/build.py`                           | 191 lines  |
 
 ---
 
