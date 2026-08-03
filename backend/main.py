@@ -654,12 +654,6 @@ async def process_pdf(
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
     
-    # Load registry to look up group names by buyer name
-    all_clients = database.get_all_clients()
-    client_group_map = {}
-    for c in all_clients:
-        client_group_map[c["name"].strip().lower()] = (c.get("group_of") or "").strip()
-             
     used_names = {} # Track duplicates
     file_count = 0
 
@@ -712,11 +706,7 @@ async def process_pdf(
             name_parts = []
             
             if extracted_name:
-                group = client_group_map.get(extracted_name.lower(), "")
-                if group:
-                    name_parts.append(f"{group}_{extracted_name}")
-                else:
-                    name_parts.append(extracted_name)
+                name_parts.append(extracted_name)
                 
                 if extracted_invoice:
                     filename_base = f"{' '.join(name_parts)} - {extracted_invoice}"
