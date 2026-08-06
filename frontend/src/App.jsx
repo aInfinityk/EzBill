@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 import { useState, useEffect } from 'react';
 import BillSender from './components/BillSender';
 import PDFSplitter from './components/PDFSplitter';

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 """
 launcher.py — Desktop Application Wrapper for EzBill
 

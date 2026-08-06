@@ -259,3 +259,9 @@ Special thanks to the open-source community for:
 ---
 
 *Last updated: August 2025*
+
+---
+
+## License
+Copyright (c) 2026 Chirag Kumar. All Rights Reserved.
+This project is proprietary and confidential. Unauthorized copying, distribution, or usage is strictly prohibited.

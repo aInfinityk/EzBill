@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 import { useState, useEffect } from 'react';
 
 export default function TaskMonitor() {
