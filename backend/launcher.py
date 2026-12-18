@@ -25,7 +25,7 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 import database
-from main import app
+from main import app, smtp_pool
 
 
 # --- Path Resolution ---
@@ -68,7 +68,8 @@ class NativeAPI:
 
     def pick_folder(self):
         """Opens a native Windows folder selection dialog."""
-        dirs = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        folder_dialog = getattr(getattr(webview, "FileDialog", None), "FOLDER", getattr(webview, "FOLDER_DIALOG", 20))
+        dirs = self.window.create_file_dialog(folder_dialog)
         return dirs[0] if dirs else None
 
     def set_auto_start(self, enabled: bool):
@@ -108,25 +109,34 @@ class EzBillApp:
         self._lock_socket = None
         self._window_state = {"width": 1280, "height": 860, "x": None, "y": None}
         self._save_timer = None
+        self._geometry_dirty = False
 
     def _on_resized(self, width, height):
+        if self._window_state.get("width") == width and self._window_state.get("height") == height:
+            return
         self._window_state["width"] = width
         self._window_state["height"] = height
+        self._geometry_dirty = True
         self._schedule_save()
 
     def _on_moved(self, x, y):
+        if self._window_state.get("x") == x and self._window_state.get("y") == y:
+            return
         self._window_state["x"] = x
         self._window_state["y"] = y
+        self._geometry_dirty = True
         self._schedule_save()
 
     def _schedule_save(self):
         if self._save_timer:
             self._save_timer.cancel()
         self._save_timer = threading.Timer(1.0, self._save_state)
+        self._save_timer.daemon = True
         self._save_timer.start()
 
     def _save_state(self):
         try:
+            self._geometry_dirty = False
             database.save_setting("window_state", self._window_state)
         except Exception as e:
             print(f"Save state error: {e}")
@@ -185,11 +195,10 @@ class EzBillApp:
                 img,
                 "EzBill",
                 menu=Menu(
-                    MenuItem("Open Dashboard", self._on_open),
+                    MenuItem("Open Dashboard", self._on_open, default=True),
                     MenuItem("Exit", self._on_exit),
                 ),
             )
-            self.tray_icon.onclick = self._on_open
             self.tray_icon.run()
         except Exception as e:
             print(f"[Tray Warning] Could not start tray icon: {e}")
@@ -215,20 +224,35 @@ class EzBillApp:
         return False # Prevents window destruction
 
     def _on_exit(self, icon=None, item=None):
-        """Fully terminate the application."""
+        """Gracefully flush state, close resources, and terminate the application."""
+        if self._save_timer:
+            self._save_timer.cancel()
+            self._save_timer = None
+        if self._geometry_dirty:
+            self._save_state()
+        try:
+            smtp_pool.close_all()
+        except Exception:
+            pass
+        try:
+            database.checkpoint_wal()
+        except Exception:
+            pass
         try:
             if self.tray_icon:
                 self.tray_icon.stop()
-        except:
+        except Exception:
             pass
         try:
             if self.window:
                 self.window.destroy()
-        except:
+        except Exception:
             pass
         if self._lock_socket:
-            try: self._lock_socket.close()
-            except: pass
+            try:
+                self._lock_socket.close()
+            except Exception:
+                pass
         os._exit(0)
 
     def _on_webview_started(self):
@@ -258,18 +282,24 @@ class EzBillApp:
         # 5. Open native window
         api = NativeAPI(None)
         
-        # Load last window state
-        saved_state = database.get_setting("window_state") or {"width": 1280, "height": 860, "x": None, "y": None}
+        # Load last window state and populate _window_state so partial move/resize never resets other axes
+        saved_state = database.get_setting("window_state") or {}
+        self._window_state = {
+            "width": saved_state.get("width") or 1280,
+            "height": saved_state.get("height") or 860,
+            "x": saved_state.get("x"),
+            "y": saved_state.get("y"),
+        }
         
         self.window = webview.create_window(
             "EzBill",
             f"http://{self.HOST}:{self.PORT}",
-            width=saved_state.get("width", 1280),
-            height=saved_state.get("height", 860),
-            x=saved_state.get("x"),
-            y=saved_state.get("y"),
+            width=self._window_state["width"],
+            height=self._window_state["height"],
+            x=self._window_state["x"],
+            y=self._window_state["y"],
             min_size=(900, 600),
-            background_color="#0f172a",
+            background_color="#09050d",
             js_api=api
         )
         api.window = self.window

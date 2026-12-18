@@ -39,9 +39,12 @@ export default function StatusToast({ status, onClear }) {
       </div>
       {type !== 'loading' && (
         <button 
+          type="button"
           className="icon-btn" 
           style={{ marginLeft: '0.5rem', fontSize: '0.8rem' }} 
           onClick={onClear}
+          aria-label="Dismiss notification"
+          title="Dismiss"
         >
           ❌
         </button>

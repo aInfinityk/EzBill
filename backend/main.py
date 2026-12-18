@@ -4,10 +4,10 @@ import sys
 import json
 import smtplib
 import shutil
-import glob
 import uuid
 import time
 import asyncio
+import threading
 import subprocess
 import csv
 import io
@@ -50,19 +50,22 @@ class ConnectionManager:
             self.active_connections.remove(websocket)
 
     async def broadcast(self, message: dict):
-        for connection in self.active_connections:
+        dead = []
+        for connection in list(self.active_connections):
             try:
                 await connection.send_json(message)
-            except:
-                pass 
+            except Exception:
+                dead.append(connection)
+        for conn in dead:
+            self.disconnect(conn)
 
 manager = ConnectionManager()
 main_loop = None
-settings_updated_event = asyncio.Event()
+settings_updated_event: Optional[asyncio.Event] = None
 
 def signal_settings_update():
     """Wakes up background tasks (like the backup loop) when settings change."""
-    if main_loop:
+    if main_loop and settings_updated_event:
         main_loop.call_soon_threadsafe(settings_updated_event.set)
 
 async def interval_backup_loop():
@@ -70,7 +73,7 @@ async def interval_backup_loop():
     last_backup_time = datetime.now()
     while True:
         try:
-            settings = database.get_settings()
+            settings = await asyncio.to_thread(database.get_settings)
             # Default to 60 minutes if not set or invalid
             interval_minutes = settings.get("backup_interval_minutes", 60) if settings else 60
             
@@ -79,7 +82,7 @@ async def interval_backup_loop():
                 elapsed_minutes = (datetime.now() - last_backup_time).total_seconds() / 60.0
                 
                 if elapsed_minutes >= interval_minutes:
-                    database.trigger_interval_backup()
+                    await asyncio.to_thread(database.trigger_interval_backup)
                     print(f"[Backup] Interval auto-backup completed. Next in {interval_minutes} minutes.")
                     last_backup_time = datetime.now()
             
@@ -101,23 +104,24 @@ async def interval_backup_loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Capture the main event loop and initialize database
-    global main_loop
+    global main_loop, settings_updated_event
     main_loop = asyncio.get_running_loop()
-    database.init_db()
+    settings_updated_event = asyncio.Event()
+    await asyncio.to_thread(database.init_db)
     
     # Spawn background backup task
     backup_task = asyncio.create_task(interval_backup_loop())
     
     print(f"Task Engine Active. Broadcast Channel: {id(main_loop)}")
     yield
-    # Shutdown: Close SMTP connection pool and cancel background tasks
+    # Shutdown: Cancel background tasks, close SMTP pool, checkpoint WAL
     backup_task.cancel()
     try:
         await backup_task
     except asyncio.CancelledError:
         pass
-    # Shutdown: Close SMTP connection pool
-    smtp_pool.close_all()
+    await asyncio.to_thread(smtp_pool.close_all)
+    await asyncio.to_thread(database.checkpoint_wal)
 
 app = FastAPI(lifespan=lifespan)
 
@@ -239,15 +243,88 @@ def get_smtp_host(email):
     domain = email.split('@')[-1].lower()
     return SMTP_SERVERS.get(domain, "smtp.gmail.com")
 
+def _smtp_authenticate(conn, email: str, password: str):
+    """Authenticates once using the best supported mechanism without looping into a
+    second AUTH attempt on the same socket (which causes Gmail to disconnect and mask 535 errors)."""
+    import base64
+    auth_features = conn.esmtp_features.get("auth", "").upper().split()
+    if "PLAIN" in auth_features:
+        token = base64.b64encode(f"\0{email}\0{password}".encode("utf-8")).decode("ascii")
+        code, resp = conn.docmd("AUTH", f"PLAIN {token}")
+        if code in (235, 503):
+            return
+        raise smtplib.SMTPAuthenticationError(code, resp)
+    if "LOGIN" in auth_features:
+        code, resp = conn.docmd("AUTH", "LOGIN")
+        if code != 334:
+            raise smtplib.SMTPAuthenticationError(code, resp)
+        code, resp = conn.docmd(base64.b64encode(email.encode("utf-8")).decode("ascii"))
+        if code != 334:
+            raise smtplib.SMTPAuthenticationError(code, resp)
+        code, resp = conn.docmd(base64.b64encode(password.encode("utf-8")).decode("ascii"))
+        if code in (235, 503):
+            return
+        raise smtplib.SMTPAuthenticationError(code, resp)
+    conn.login(email, password)
+
+def open_smtp_connection(sender_email: str, app_password: str, timeout: int = 30):
+    """Opens and authenticates an SMTP connection with automatic STARTTLS (587) / SSL (465) fallback.
+    Yahoo prefers implicit SSL (465); other providers try STARTTLS (587) first then fall back to SSL (465)."""
+    clean_email = (sender_email or "").strip()
+    host = get_smtp_host(clean_email)
+    clean_password = "".join((app_password or "").split())
+    # Yahoo frequently drops port 587 STARTTLS on some networks; prefer SSL 465 first
+    attempts = [("ssl", 465), ("starttls", 587)] if "yahoo" in host else [("starttls", 587), ("ssl", 465)]
+    last_err = None
+
+    for mode, port in attempts:
+        conn = None
+        try:
+            if mode == "ssl":
+                conn = smtplib.SMTP_SSL(host, port, timeout=timeout)
+                conn.ehlo()
+            else:
+                conn = smtplib.SMTP(host, port, timeout=timeout)
+                conn.ehlo()
+                conn.starttls()
+                conn.ehlo()
+            _smtp_authenticate(conn, clean_email, clean_password)
+            return conn, host, port
+        except smtplib.SMTPAuthenticationError:
+            if conn:
+                try:
+                    conn.quit()
+                except Exception:
+                    pass
+            raise
+        except Exception as e:
+            last_err = e
+            if conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    raise last_err if last_err else RuntimeError(f"Failed to connect to {host}")
+
 def show_error_notification(title, message):
-    """Sends a native Windows notification for critical errors."""
+    """Sends a native Windows notification for critical errors without flashing a console."""
     try:
-        # Escaping single quotes for PowerShell
-        safe_msg = message.replace("'", "''")
-        safe_title = title.replace("'", "''")
-        ps_cmd = f"powershell -Command \"$t='{safe_title}';$m='{safe_msg}';[reflection.assembly]::loadwithpartialname('System.Windows.Forms');$i=[System.Windows.Forms.ToolTipIcon]::Error;$g=New-Object System.Windows.Forms.NotifyIcon;$g.Icon=[System.Drawing.Icon]::ExtractAssociatedIcon((Get-Process -id $pid).Path);$g.Visible=$true;$g.ShowBalloonTip(5000,$t,$m,$i)\""
-        subprocess.Popen(ps_cmd, shell=True)
-    except:
+        safe_msg = str(message).replace("'", "''").replace('"', '`"')
+        safe_title = str(title).replace("'", "''").replace('"', '`"')
+        ps_script = (
+            f"$t='{safe_title}';$m='{safe_msg}';"
+            "[reflection.assembly]::loadwithpartialname('System.Windows.Forms') | Out-Null;"
+            "$i=[System.Windows.Forms.ToolTipIcon]::Error;"
+            "$g=New-Object System.Windows.Forms.NotifyIcon;"
+            "$g.Icon=[System.Drawing.Icon]::ExtractAssociatedIcon((Get-Process -id $pid).Path);"
+            "$g.Visible=$true;$g.ShowBalloonTip(5000,$t,$m,$i)"
+        )
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception:
         pass
 
 def emit_status(task_id: str, progress: int, status: str):
@@ -264,14 +341,10 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             await websocket.receive_text() # KEEP-ALIVE
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, Exception):
+        pass
+    finally:
         manager.disconnect(websocket)
-
-# Constants & Paths
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TEMP_DIR = os.path.join(BASE_DIR, "temp")
-
-os.makedirs(TEMP_DIR, exist_ok=True)
 
 # SMTP Server mapping
 SMTP_SERVERS = {
@@ -290,15 +363,25 @@ SMTP_SERVERS = {
 # ============================================================
 
 class SMTPPoolManager:
-    """Manages persistent SMTP connections with health checks and auto-recycling."""
+    """Thread-safe manager for persistent SMTP connections with health checks and auto-recycling."""
 
     def __init__(self, max_emails_per_conn=50, idle_timeout=300):
         self.pools = {}           # key: sender_email, value: {conn, msg_count, last_used}
+        self._lock = threading.Lock()
+        self._sender_locks = {}
         self.max_emails = max_emails_per_conn
         self.idle_timeout = idle_timeout  # 5 minutes
 
+    def get_sender_lock(self, sender_email: str) -> threading.Lock:
+        with self._lock:
+            lock = self._sender_locks.get(sender_email)
+            if lock is None:
+                lock = threading.Lock()
+                self._sender_locks[sender_email] = lock
+            return lock
+
     def get_connection(self, sender_email: str, app_password: str):
-        """Returns a healthy, authenticated SMTP connection."""
+        """Returns a healthy, authenticated SMTP connection (caller should hold sender lock)."""
         entry = self.pools.get(sender_email)
 
         if entry:
@@ -325,18 +408,14 @@ class SMTPPoolManager:
                     entry = None
 
         if not entry:
-            # Create a new connection
-            host = get_smtp_host(sender_email)
-            print(f"[SMTP Pool] Opening new connection to {host} for {sender_email}")
-            conn = smtplib.SMTP(host, 587, timeout=30)
-            conn.starttls()
-            conn.login(sender_email, app_password.replace(" ", ""))
+            # Create a new connection (with automatic 587 STARTTLS / 465 SSL fallback)
+            conn, host, port = open_smtp_connection(sender_email, app_password, timeout=30)
             self.pools[sender_email] = {
                 "conn": conn,
                 "msg_count": 0,
                 "last_used": time.time()
             }
-            print(f"[SMTP Pool] Authenticated successfully for {sender_email}")
+            print(f"[SMTP Pool] Authenticated successfully for {sender_email} via {host}:{port}")
 
         return self.pools[sender_email]["conn"]
 
@@ -362,8 +441,9 @@ class SMTPPoolManager:
 
     def close_all(self):
         """Gracefully closes all pooled connections. Called on app shutdown."""
-        for email in list(self.pools.keys()):
-            self._close_entry(email)
+        with self._lock:
+            for email in list(self.pools.keys()):
+                self._close_entry(email)
         print("[SMTP Pool] All connections closed.")
 
 
@@ -372,15 +452,22 @@ smtp_pool = SMTPPoolManager()
 
 # --- Core Functions ---
 
-async def save_upload_file(file: UploadFile, directory: str) -> str:
-    safe_filename = os.path.basename(file.filename.replace('\\', '/'))
-    dest_path = os.path.join(directory, safe_filename)
-    content = await file.read()
+def _write_bytes_to_file(dest_path: str, content: bytes):
     with open(dest_path, "wb") as f:
         f.write(content)
+
+async def save_upload_file(file: UploadFile, directory: str) -> str:
+    safe_filename = os.path.basename((file.filename or "upload.pdf").replace('\\', '/'))
+    dest_path = os.path.join(directory, safe_filename)
+    content = await file.read()
+    await asyncio.to_thread(_write_bytes_to_file, dest_path, content)
     return dest_path
 
 # --- API Endpoints ---
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok", "version": "4.0"}
 
 @app.get("/api/settings")
 def get_settings():
@@ -392,6 +479,12 @@ def update_settings(settings_data: dict):
     database.save_settings(settings_data)
     signal_settings_update()
     return {"status": "success", "message": "Settings updated."}
+
+@app.patch("/api/settings")
+def patch_settings_endpoint(partial_data: dict):
+    merged = database.patch_settings(partial_data)
+    signal_settings_update()
+    return {"status": "success", "settings": merged}
 
 # --- Registry CRUD ---
 
@@ -427,88 +520,90 @@ def delete_clients_batch(request: BatchDeleteRequest):
     count = database.delete_clients_batch(request.ids)
     return {"status": "success", "deleted_count": count}
 
+def _analyze_csv_sync(content: bytes):
+    text = content.decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise ValueError("CSV file appears to be empty or has no headers.")
+
+    alias_map = {
+        "name": ["name", "client name", "customer name", "party name", "contact", "company"],
+        "email": ["email", "email address", "e-mail", "mail", "primary email"],
+        "cc": ["cc", "cc email", "secondary email", "cc address"],
+        "phone": ["phone", "phone number", "mobile", "cell", "contact number"],
+        "group_of": ["group", "group of", "group name", "category", "client group"]
+    }
+
+    def find_best_key(row_keys, expected_field):
+        for key in row_keys:
+            if not key:
+                continue
+            normalized_key = key.strip().lower()
+            if normalized_key in alias_map[expected_field]:
+                return key
+        return None
+
+    row_keys = reader.fieldnames
+    key_mapping = {
+        "name": find_best_key(row_keys, "name"),
+        "email": find_best_key(row_keys, "email"),
+        "cc": find_best_key(row_keys, "cc"),
+        "phone": find_best_key(row_keys, "phone"),
+        "group_of": find_best_key(row_keys, "group_of"),
+    }
+
+    existing_clients = database.get_all_clients()
+    email_to_id = {c["email"].lower(): c["id"] for c in existing_clients if c.get("email")}
+    name_to_id = {c["name"].lower(): c["id"] for c in existing_clients if c.get("name")}
+
+    records = []
+    for row in reader:
+        name_val = (row.get(key_mapping["name"], "") or "").strip() if key_mapping["name"] else ""
+        email_val = (row.get(key_mapping["email"], "") or "").strip() if key_mapping["email"] else ""
+        cc_val = (row.get(key_mapping["cc"], "") or "").strip() if key_mapping["cc"] else ""
+        phone_val = (row.get(key_mapping["phone"], "") or "").strip() if key_mapping["phone"] else ""
+        group_val = (row.get(key_mapping["group_of"], "") or "").strip() if key_mapping["group_of"] else ""
+
+        status = "valid"
+        suggested_name = name_val
+        existing_id = None
+
+        if not name_val and not email_val:
+            status = "invalid"
+        elif not name_val and email_val:
+            status = "missing_name"
+            suggested_name = email_val.split('@')[0]
+        else:
+            if email_val and email_val.lower() in email_to_id:
+                status = "duplicate"
+                existing_id = email_to_id[email_val.lower()]
+            elif name_val and name_val.lower() in name_to_id:
+                status = "duplicate"
+                existing_id = name_to_id[name_val.lower()]
+
+        records.append({
+            "original_name": name_val,
+            "original_email": email_val,
+            "cc": cc_val,
+            "phone": phone_val,
+            "group_of": group_val,
+            "status": status,
+            "suggested_name": suggested_name,
+            "existing_id": existing_id
+        })
+    return records
+
 @app.post("/api/registry/import-csv/analyze")
 async def import_csv_analyze(file: UploadFile = File(...)):
-    if not file.filename.endswith(".csv"):
+    if not (file.filename or "").lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only .csv files are accepted.")
-    
+
     try:
         content = await file.read()
-        text = content.decode("utf-8-sig", errors="replace")
-        reader = csv.DictReader(io.StringIO(text))
-        
-        if not reader.fieldnames:
-            raise HTTPException(status_code=400, detail="CSV file appears to be empty or has no headers.")
-            
-        alias_map = {
-            "name": ["name", "client name", "customer name", "party name", "contact", "company"],
-            "email": ["email", "email address", "e-mail", "mail", "primary email"],
-            "cc": ["cc", "cc email", "secondary email", "cc address"],
-            "phone": ["phone", "phone number", "mobile", "cell", "contact number"],
-            "group_of": ["group", "group of", "group name", "category", "client group"]
-        }
-        
-        def find_best_key(row_keys, expected_field):
-            for key in row_keys:
-                if not key: continue
-                normalized_key = key.strip().lower()
-                if normalized_key in alias_map[expected_field]:
-                    return key
-            return None
-
-        row_keys = reader.fieldnames
-        key_mapping = {
-            "name": find_best_key(row_keys, "name"),
-            "email": find_best_key(row_keys, "email"),
-            "cc": find_best_key(row_keys, "cc"),
-            "phone": find_best_key(row_keys, "phone"),
-            "group_of": find_best_key(row_keys, "group_of"),
-        }
-        
-        # Get existing clients to find duplicates
-        existing_clients = database.get_all_clients()
-        email_to_id = {c["email"].lower(): c["id"] for c in existing_clients if c["email"]}
-        name_to_id = {c["name"].lower(): c["id"] for c in existing_clients if c["name"]}
-
-        records = []
-        for row in reader:
-            name_val = row.get(key_mapping["name"], "").strip() if key_mapping["name"] else ""
-            email_val = row.get(key_mapping["email"], "").strip() if key_mapping["email"] else ""
-            cc_val = row.get(key_mapping["cc"], "").strip() if key_mapping["cc"] else ""
-            phone_val = row.get(key_mapping["phone"], "").strip() if key_mapping["phone"] else ""
-            group_val = row.get(key_mapping["group_of"], "").strip() if key_mapping["group_of"] else ""
-            
-            # Identify status
-            status = "valid"
-            suggested_name = name_val
-            existing_id = None
-            
-            if not name_val and not email_val:
-                status = "invalid" # Totally useless row
-            elif not name_val and email_val:
-                status = "missing_name"
-                suggested_name = email_val.split('@')[0]
-            else:
-                # Check duplicates by email or name
-                if email_val and email_val.lower() in email_to_id:
-                    status = "duplicate"
-                    existing_id = email_to_id[email_val.lower()]
-                elif name_val and name_val.lower() in name_to_id:
-                    status = "duplicate"
-                    existing_id = name_to_id[name_val.lower()]
-                    
-            records.append({
-                "original_name": name_val,
-                "original_email": email_val,
-                "cc": cc_val,
-                "phone": phone_val,
-                "group_of": group_val,
-                "status": status,
-                "suggested_name": suggested_name,
-                "existing_id": existing_id
-            })
-            
+        records = await asyncio.to_thread(_analyze_csv_sync, content)
         return {"status": "success", "records": records}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to analyze CSV: {str(e)}")
 
@@ -576,29 +671,28 @@ async def import_database(
     strategy: str = Form("overwrite"),
 ):
     """Imports data from a JSON backup file into the database."""
-    # Validate file type
-    if not file.filename.endswith(".json"):
+    if not (file.filename or "").lower().endswith(".json"):
         raise HTTPException(status_code=400, detail="Only .json backup files are accepted.")
-    
-    # Read and parse the file
+
     try:
         content = await file.read()
-        data = json.loads(content.decode("utf-8"))
+        data = await asyncio.to_thread(lambda: json.loads(content.decode("utf-8")))
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="File contains invalid JSON.")
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to read file: {str(e)}")
-    
-    # Validate structure before importing
-    valid, error, detected_tables = database.validate_import_data(data)
+
+    valid, error, _ = await asyncio.to_thread(database.validate_import_data, data)
     if not valid:
         raise HTTPException(status_code=400, detail=error)
-    
-    # Execute import
-    success, message, details = database.import_tables(data, strategy)
+
+    success, message, details = await asyncio.to_thread(database.import_tables, data, strategy)
     if not success:
         raise HTTPException(status_code=500, detail=message)
-    
+
+    if "settings" in details.get("tables_processed", []):
+        signal_settings_update()
+
     return {
         "status": "success",
         "message": message,
@@ -609,13 +703,14 @@ async def import_database(
 def revert_database(data: dict = Body(...)):
     """Reverts the database to a previous backup."""
     backup_type = data.get("backup_type", "pre_import")
-    if backup_type not in ("pre_import", "continuous"):
-        raise HTTPException(status_code=400, detail="Invalid backup type. Use 'pre_import' or 'continuous'.")
+    if backup_type not in ("pre_import", "continuous", "interval"):
+        raise HTTPException(status_code=400, detail="Invalid backup type. Use 'pre_import', 'continuous', or 'interval'.")
     
     success, message = database.restore_backup(backup_type)
     if not success:
         raise HTTPException(status_code=404, detail=message)
     
+    signal_settings_update()
     return {"status": "success", "message": message}
 
 # --- History ---
@@ -624,60 +719,42 @@ def revert_database(data: dict = Body(...)):
 def get_dispatch_history(limit: int = 100, offset: int = 0):
     return database.get_history(limit, offset)
 
+@app.get("/api/recipient-suggestions")
+def get_recipient_suggestions(email: str = "", name: str = "", group: str = "", limit: int = 12):
+    return database.get_recipient_suggestions(email=email, name=name, group=group, limit=limit)
+
 @app.post("/api/analyze-pdf")
 async def analyze_pdf(file: UploadFile = File(...)):
     """Extracts suggested recipient name from a PDF invoice."""
     try:
         content = await file.read()
-        pdf_io = io.BytesIO(content)
-        name = extract_name_from_pdf(pdf_io)
+        name = await asyncio.to_thread(extract_name_from_pdf, io.BytesIO(content))
         return {"suggested_name": name}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/api/process-pdf")
-async def process_pdf(
-    files: List[UploadFile] = File(...),
-    enable_rename: str = Form("true"),
-    enable_highlight: str = Form("false"),
-    highlight_color: str = Form("#FFFF99"),
-    output_path: str = Form("")
-):
-    rename = enable_rename.lower() == "true"
-    highlight = enable_highlight.lower() == "true"
-    
-    process_dir = os.path.join(TEMP_DIR, "process_output")
-    os.makedirs(process_dir, exist_ok=True)
-    for f in glob.glob(os.path.join(process_dir, "*.pdf")):
-        try: os.remove(f)
-        except: pass
-             
-    if not files:
-        raise HTTPException(status_code=400, detail="No files uploaded.")
-    
-    used_names = {} # Track duplicates
+def _run_process_pdf_sync(saved_files: List[str], process_dir: str, rename: bool, highlight: bool, highlight_color: str, output_path: str):
+    used_names = {}
     file_count = 0
 
-    for file in files:
-        file_path = await save_upload_file(file, TEMP_DIR)
-        
+    for file_path in saved_files:
         # Apply highlight to the source file first (before splitting)
         if highlight:
             highlight_remarks_in_pdf(file_path, highlight_color)
-        
+
         reader = PdfReader(file_path)
         base_filename = os.path.splitext(os.path.basename(file_path))[0]
         is_single_page = len(reader.pages) == 1
-        
+
         for i, page in enumerate(reader.pages):
             writer = PdfWriter()
             writer.add_page(page)
-            
+
             # --- Smart Naming Logic ---
             page_text = page.extract_text()
             extracted_name = None
             extracted_invoice = None
-            
+
             if page_text and rename:
                 page_lines = page_text.split('\n')
                 for idx, line in enumerate(page_lines):
@@ -687,7 +764,7 @@ async def process_pdf(
                         extracted_name = "".join([c for c in extracted_name if c.isalnum() or c in (' ', '-', '_')]).strip()
                         if not extracted_name or "Invoice" in extracted_name or "GSTIN" in extracted_name:
                             extracted_name = None
-                    
+
                     # Extract invoice number
                     if "Invoice No." in line and not extracted_invoice:
                         parts = line.split("Invoice No.")
@@ -699,28 +776,26 @@ async def process_pdf(
                             inv_num = page_lines[idx+1].strip().split()[0] if page_lines[idx+1].strip() else None
                             if inv_num:
                                 extracted_invoice = "".join([c for c in inv_num if c.isalnum() or c in ('-', '/')]).strip()
-                
+
                 if extracted_invoice:
                     extracted_invoice = extracted_invoice.replace('/', '-')
-            
+
             # --- Build filename ---
             name_parts = []
-            
+
             if extracted_name:
                 name_parts.append(extracted_name)
-                
                 if extracted_invoice:
                     filename_base = f"{' '.join(name_parts)} - {extracted_invoice}"
                 else:
                     filename_base = ' '.join(name_parts)
             elif is_single_page:
-                # Single-page: keep original filename
                 filename_base = base_filename
             else:
                 filename_base = f"{base_filename}_page_{i+1:03d}"
-            
+
             filename_base = "".join([c for c in filename_base if c.isalnum() or c in (' ', '-', '_', '.')]).strip()
-            
+
             # Handle duplicates
             if filename_base in used_names:
                 used_names[filename_base] += 1
@@ -728,12 +803,12 @@ async def process_pdf(
             else:
                 used_names[filename_base] = 1
                 output_filename = f"{filename_base}.pdf"
-            
+
             out_path = os.path.join(process_dir, output_filename)
             with open(out_path, "wb") as f:
                 writer.write(f)
             file_count += 1
-            
+
     # Determine save location
     settings = database.get_settings() or {}
     save_path = output_path.strip() if output_path.strip() else settings.get("studio_output_path", "").strip()
@@ -746,6 +821,54 @@ async def process_pdf(
     shutil.make_archive(base_name=archive_base, format="zip", root_dir=process_dir)
     return {"status": "success", "saved_path": archive_base + ".zip", "file_count": file_count}
 
+@app.post("/api/process-pdf")
+async def process_pdf(
+    files: List[UploadFile] = File(...),
+    enable_rename: str = Form("true"),
+    enable_highlight: str = Form("false"),
+    highlight_color: str = Form("#FFFF99"),
+    output_path: str = Form("")
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="No files uploaded.")
+
+    rename = enable_rename.lower() == "true"
+    highlight = enable_highlight.lower() == "true"
+
+    job_dir = os.path.join(TEMP_DIR, f"studio_{uuid.uuid4().hex[:10]}")
+    input_dir = os.path.join(job_dir, "inputs")
+    process_dir = os.path.join(job_dir, "output")
+    os.makedirs(input_dir, exist_ok=True)
+    os.makedirs(process_dir, exist_ok=True)
+
+    try:
+        saved_files = []
+        for idx, file in enumerate(files):
+            safe_name = os.path.basename((file.filename or f"doc_{idx}.pdf").replace('\\', '/'))
+            dest_path = os.path.join(input_dir, safe_name)
+            if os.path.exists(dest_path):
+                stem, ext = os.path.splitext(safe_name)
+                dest_path = os.path.join(input_dir, f"{stem}_{idx}{ext}")
+            content = await file.read()
+            await asyncio.to_thread(_write_bytes_to_file, dest_path, content)
+            saved_files.append(dest_path)
+
+        return await asyncio.to_thread(
+            _run_process_pdf_sync,
+            saved_files,
+            process_dir,
+            rename,
+            highlight,
+            highlight_color,
+            output_path,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to process PDF: {str(e)}")
+    finally:
+        await asyncio.to_thread(shutil.rmtree, job_dir, True)
+
 @app.post("/api/open-folder")
 def open_folder(req: OpenFolderRequest):
     if not os.path.exists(req.path):
@@ -755,19 +878,24 @@ def open_folder(req: OpenFolderRequest):
     return {"status": "success"}
 
 @app.post("/api/test-connection")
-async def test_connection(data: dict):
+def test_connection(data: dict):
     sender_id = data.get("sender_id")
     settings = database.get_settings() or {}
     sender = next((s for s in settings.get("senders", []) if s["id"] == sender_id), None)
-    if not sender: raise HTTPException(status_code=404, detail="Sender not found.")
+    if not sender:
+        raise HTTPException(status_code=404, detail="Sender not found.")
+    conn = None
     try:
-        host = get_smtp_host(sender["email"])
-        with smtplib.SMTP(host, 587, timeout=10) as server:
-            server.starttls()
-            server.login(sender["email"], sender["app_password"].replace(" ", ""))
-        return {"status": "success", "message": f"Verified: {host}"}
+        conn, host, port = open_smtp_connection(sender["email"], sender["app_password"], timeout=15)
+        return {"status": "success", "message": f"Verified: {host}:{port}"}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        if conn:
+            try:
+                conn.quit()
+            except Exception:
+                pass
 
 def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, custom_subject=None, custom_body=None):
     file_names = ", ".join(os.path.basename(f) for f in temp_files)
@@ -793,26 +921,39 @@ def send_bill_task(task_id, sender, receiver_email, receiver_name, cc_email, bil
                 part['Content-Disposition'] = f'attachment; filename="{filename}"'
                 msg.attach(part)
         
-        # Stage 2: Get pooled connection
+        # Stage 2 & 3: Thread-safe SMTP acquisition and delivery
         emit_status(task_id, 30, "Acquiring SMTP connection...")
-        try:
-            conn = smtp_pool.get_connection(sender["email"], sender["app_password"])
-        except Exception:
-            # Fallback: if pool fails, create a fresh inline connection
-            emit_status(task_id, 40, "Pool failed, creating fresh connection...")
-            host = get_smtp_host(sender["email"])
-            conn = smtplib.SMTP(host, 587, timeout=30)
-            conn.starttls()
-            conn.login(sender["email"], sender["app_password"].replace(" ", ""))
-        
-        # Stage 3: Deliver
-        emit_status(task_id, 70, "Delivering message...")
         recipients = [receiver_email]
-        if cc_email: recipients.extend([c.strip() for c in cc_email.split(",")])
-        conn.sendmail(sender["email"], recipients, msg.as_string())
-        
-        # Release back to pool
-        smtp_pool.release(sender["email"])
+        if cc_email:
+            recipients.extend([c.strip() for c in cc_email.split(",") if c.strip()])
+
+        sender_lock = smtp_pool.get_sender_lock(sender["email"])
+        with sender_lock:
+            used_pool = True
+            fallback_conn = None
+            try:
+                conn = smtp_pool.get_connection(sender["email"], sender["app_password"])
+            except Exception:
+                used_pool = False
+                emit_status(task_id, 40, "Pool failed, creating fresh connection...")
+                fallback_conn, _, _ = open_smtp_connection(sender["email"], sender["app_password"], timeout=30)
+                conn = fallback_conn
+
+            try:
+                emit_status(task_id, 70, "Delivering message...")
+                conn.sendmail(sender["email"], recipients, msg.as_string())
+                if used_pool:
+                    smtp_pool.release(sender["email"])
+            except Exception:
+                if used_pool:
+                    smtp_pool._close_entry(sender["email"])
+                raise
+            finally:
+                if fallback_conn is not None:
+                    try:
+                        fallback_conn.quit()
+                    except Exception:
+                        pass
             
         # Stage 4: Success
         emit_status(task_id, 100, "Success!")
@@ -862,14 +1003,16 @@ async def send_bill(
 
     files: List[UploadFile] = File(...)
 ):
-    settings = database.get_settings() or {}
+    settings = await asyncio.to_thread(database.get_settings) or {}
     sender = next((s for s in settings.get("senders", []) if s["id"] == sender_id), None)
-    if not sender: raise HTTPException(status_code=400, detail="Sender not found.")
+    if not sender:
+        raise HTTPException(status_code=400, detail="Sender not found.")
     all_templates = settings.get("master_bill_types", settings.get("bill_types", []))
     bill_type = next((b for b in all_templates if b["id"] == bill_type_id), None)
-    if not bill_type: raise HTTPException(status_code=400, detail="Template not found.")
+    if not bill_type:
+        raise HTTPException(status_code=400, detail="Template not found.")
     
-    company_name = sender.get("company_name", settings.get("company_name", "RAJANI & CO."))
+    company_name = sender.get("company_name", settings.get("company_name", "EzBill"))
     task_id = str(uuid.uuid4())
     
     # Isolate files for the background task
@@ -877,10 +1020,14 @@ async def send_bill(
     task_temp_dir = os.path.join(TEMP_DIR, task_id)
     os.makedirs(task_temp_dir, exist_ok=True)
     
-    for f in files:
-        temp_path = os.path.join(task_temp_dir, f.filename)
-        with open(temp_path, "wb") as buffer:
-            shutil.copyfileobj(f.file, buffer)
+    for idx, f in enumerate(files):
+        safe_name = os.path.basename((f.filename or f"attachment_{idx}.pdf").replace('\\', '/'))
+        temp_path = os.path.join(task_temp_dir, safe_name)
+        if os.path.exists(temp_path):
+            stem, ext = os.path.splitext(safe_name)
+            temp_path = os.path.join(task_temp_dir, f"{stem}_{idx}{ext}")
+        content = await f.read()
+        await asyncio.to_thread(_write_bytes_to_file, temp_path, content)
         temp_files.append(temp_path)
     
     background_tasks.add_task(send_bill_task, task_id, sender, receiver_email, receiver_name, cc_email, bill_type, company_name, temp_files, subject, body)

@@ -1,77 +1,105 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 export default function TaskMonitor() {
   const [tasks, setTasks] = useState({});
   const [connected, setConnected] = useState(false);
+  const cleanupTimersRef = useRef({});
 
   useEffect(() => {
-    let socket;
-    let reconnectTimeout;
+    let socket = null;
+    let reconnectTimeout = null;
+    let isUnmounted = false;
+    let retryDelay = 1500;
 
     const connect = () => {
+      if (isUnmounted) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      // In Vite dev mode with our new proxy, /ws will be forwarded to the backend port 8000
       const wsUrl = `${protocol}//${window.location.host}/ws/tasks`;
-      
+
       socket = new WebSocket(wsUrl);
 
       socket.onopen = () => {
-        console.log("Task Monitor: Connected to real-time engine.");
+        if (isUnmounted) return;
+        retryDelay = 1500;
         setConnected(true);
       };
 
       socket.onmessage = (event) => {
+        if (isUnmounted) return;
         try {
           const data = JSON.parse(event.data);
           const { task_id, progress, status } = data;
 
-          setTasks(prev => {
-            const newTasks = { ...prev };
-            newTasks[task_id] = { 
-              progress, 
-              status, 
+          setTasks(prev => ({
+            ...prev,
+            [task_id]: {
+              progress,
+              status,
               date: prev[task_id]?.date || Date.now(),
-              lastUpdate: Date.now() 
-            };
-            
-            // Auto-cleanup completed/failed tasks after 12 seconds
-            if (progress === 100 || progress === -1) {
-              setTimeout(() => {
+              lastUpdate: Date.now()
+            }
+          }));
+
+          // Auto-cleanup completed/failed tasks after 12 seconds (outside state updater)
+          if (progress === 100 || progress === -1) {
+            if (cleanupTimersRef.current[task_id]) {
+              clearTimeout(cleanupTimersRef.current[task_id]);
+            }
+            cleanupTimersRef.current[task_id] = setTimeout(() => {
+              delete cleanupTimersRef.current[task_id];
+              if (!isUnmounted) {
                 setTasks(p => {
                   const copy = { ...p };
                   delete copy[task_id];
                   return copy;
                 });
-              }, 12000);
-            }
-            return newTasks;
-          });
+              }
+            }, 12000);
+          }
         } catch (err) {
           console.error("Task Monitor: Failed to parse sync message.", err);
         }
       };
 
       socket.onclose = () => {
+        if (isUnmounted) return;
         setConnected(false);
-        console.log("Task Monitor: Connection lost. Silently reconnecting...");
-        reconnectTimeout = setTimeout(connect, 3000);
+        reconnectTimeout = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
       };
 
-      socket.onerror = (err) => {
-        socket.close();
+      socket.onerror = () => {
+        try {
+          socket.close();
+        } catch {
+          // ignore close errors
+        }
       };
     };
 
     connect();
 
     return () => {
-      if (socket) socket.close();
+      isUnmounted = true;
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
+      if (socket) {
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onclose = null;
+        socket.onerror = null;
+        socket.close();
+      }
+      Object.values(cleanupTimersRef.current).forEach(clearTimeout);
+      cleanupTimersRef.current = {};
     };
   }, []);
 
   const dismissTask = (id) => {
+    if (cleanupTimersRef.current[id]) {
+      clearTimeout(cleanupTimersRef.current[id]);
+      delete cleanupTimersRef.current[id];
+    }
     setTasks(prev => {
       const copy = { ...prev };
       delete copy[id];
@@ -82,8 +110,13 @@ export default function TaskMonitor() {
   const taskList = Object.entries(tasks).sort((a, b) => b[1].date - a[1].date);
 
   if (taskList.length === 0) {
-    // If we're not connected but have no tasks, show a subtle indicator
-    if (!connected) return <div style={{ position: 'fixed', bottom: '1rem', right: '1rem', opacity: 0.3, fontSize: '0.65rem', color: '#fff' }}>Connecting...</div>;
+    if (!connected) {
+      return (
+        <div style={{ position: 'fixed', bottom: '1rem', right: '1rem', opacity: 0.45, fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+          Connecting...
+        </div>
+      );
+    }
     return null;
   }
 
@@ -95,11 +128,13 @@ export default function TaskMonitor() {
 
         return (
           <div key={id} className={`task-card ${isError ? 'error' : ''} ${isSuccess ? 'success' : ''}`}>
-            <button 
-              className="icon-btn" 
+            <button
+              type="button"
+              className="icon-btn"
               style={{ position: 'absolute', top: '0.25rem', right: '0.25rem', fontSize: '0.6rem', padding: '0.2rem' }}
               onClick={() => dismissTask(id)}
               title="Dismiss"
+              aria-label="Dismiss task"
             >
               ❌
             </button>
@@ -111,21 +146,20 @@ export default function TaskMonitor() {
                 {isError ? 'Error' : `${task.progress}%`}
               </span>
             </div>
-            
+
             <div className="progress-container">
-              <div 
-                className={`progress-bar ${isError ? 'error' : ''} ${isSuccess ? 'success' : 'animate-pulse'}`} 
+              <div
+                className={`progress-bar ${isError ? 'error' : ''} ${isSuccess ? 'success' : 'animate-pulse'}`}
                 style={{ width: `${Math.max(0, task.progress)}%` }}
               ></div>
             </div>
-            
-            {/* Added descriptive narration below the bar if in progress */}
+
             {!isSuccess && !isError && (
-              <div style={{ marginTop: '0.5rem', fontSize: '0.7rem', color: 'rgba(255,255,255,0.4)', fontStyle: 'italic' }}>
+              <div style={{ marginTop: '0.5rem', fontSize: '0.7rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
                 {task.status}...
               </div>
             )}
-            
+
             {isError && (
               <div style={{ marginTop: '0.5rem', fontSize: '0.7rem', color: '#f87171' }}>
                 {task.status}

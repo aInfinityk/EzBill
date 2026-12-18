@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 
 const API_BASE = '/api';
 
@@ -8,48 +8,56 @@ export default function History({ onStatus, isActive }) {
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async (signal) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/history?limit=200`);
-      if (res.ok) {
-        const data = await res.json();
-        setHistory(data);
-      }
+      const res = await fetch(`${API_BASE}/history?limit=200`, signal ? { signal } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setHistory(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (err.name === 'AbortError') return;
       console.error("Failed to load history", err);
+      onStatus?.('Failed to load dispatch history.', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [onStatus]);
 
   useEffect(() => {
-    if (isActive) {
-      fetchHistory();
-    }
-  }, [isActive]);
+    if (!isActive) return;
+    const controller = new AbortController();
+    fetchHistory(controller.signal);
+    return () => controller.abort();
+  }, [isActive, fetchHistory]);
 
-  const filteredHistory = history.filter(record => 
-    record.recipient_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    record.recipient_email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    record.template_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    record.status?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredHistory = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    if (!q) return history;
+    return history.filter(record =>
+      (record.recipient_name || '').toLowerCase().includes(q) ||
+      (record.recipient_email || '').toLowerCase().includes(q) ||
+      (record.template_name || '').toLowerCase().includes(q) ||
+      (record.status || '').toLowerCase().includes(q) ||
+      (record.file_names || '').toLowerCase().includes(q)
+    );
+  }, [history, searchQuery]);
 
   const getStatusBadge = (status) => {
-    const s = status.toLowerCase();
+    const s = (status || '').toLowerCase();
     if (s.includes('fail') || s.includes('error')) {
       return <span className="stat-chip" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.2)' }}>Failed</span>;
     }
     if (s.includes('success') || s.includes('sent')) {
       return <span className="stat-chip" style={{ background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', borderColor: 'rgba(34, 197, 94, 0.2)' }}>Success</span>;
     }
-    return <span className="stat-chip">{status}</span>;
+    return <span className="stat-chip">{status || 'Unknown'}</span>;
   };
 
   const formatDate = (isoString) => {
     if (!isoString) return 'Unknown';
     const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return 'Unknown';
     return date.toLocaleString(undefined, { 
       month: 'short', day: 'numeric', 
       hour: '2-digit', minute: '2-digit' 
@@ -74,10 +82,10 @@ export default function History({ onStatus, isActive }) {
             onChange={(e) => setSearchQuery(e.target.value)}
           />
           {searchQuery && (
-            <button className="search-clear" onClick={() => setSearchQuery('')}>✖</button>
+            <button type="button" className="search-clear" onClick={() => setSearchQuery('')}>✖</button>
           )}
         </div>
-        <button className="secondary-btn" onClick={fetchHistory} disabled={loading} style={{ padding: '0.6rem 1rem' }}>
+        <button type="button" className="secondary-btn" onClick={() => fetchHistory()} disabled={loading} style={{ padding: '0.6rem 1rem' }}>
           {loading ? '⏳ Refreshing...' : '🔄 Refresh Log'}
         </button>
       </div>

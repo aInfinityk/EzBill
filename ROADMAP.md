@@ -26,7 +26,7 @@
 
 ## Phase 3: Desktop Migration ✅
 
-- [X] **pywebview Native Window**: Desktop app wrapper with `launcher.py` (290 lines).
+- [X] **pywebview Native Window**: Desktop app wrapper with `launcher.py` (320 lines).
 - [X] **System Tray Integration**: `pystray`-based tray icon with "Open Dashboard" and "Exit" menu. Close-to-tray behavior.
 - [X] **Single-Instance Mutex**: Prevents multiple instances via port binding (port 42069).
 - [X] **Smart Window Persistence**: Size and position saved to SQLite across launches.
@@ -62,12 +62,13 @@
 - [X] **Auto-Focus**: New items appear at top and auto-focus for immediate editing.
 - [X] **Group Support**: `group_of` field on clients, mapped during CSV import, displayed in Registry and Import Preview (used for categorizing client lists).
 - [X] **Interactive Client Update Prompt**: Detects changes (Email, Phone, Group, CC) for existing Registry entities on invoice dispatch and offers a selective update checklist (with Append/Replace/Skip strategies for CC emails).
+- [X] **Smart Co-Recipient Ghost Suggestions & Context-Aware Group Autocomplete**: Gmail-style muted dashed ghost pills under `To` and `CC` ranked via `GET /api/recipient-suggestions` (usual history co-recipients → saved CCs → same-group peers → corporate domain peers, excluding public email domains), comma-aware multi-recipient CC autocomplete with one-click "Add all from Group", and clash-free group name suggestions across Bill Sender (`Group Filter`, `Receiver Name`, `Receiver Email`, `CC Email`) and Client Registry (`Add Client` modal & inline editing).
 
 ---
 
 ## 🐛 Bug Fixes & UI Polishing Completed ✅
 
-All 9 issues identified in audits & May 13 session have been resolved and verified:
+All 12 issues identified in audits & hardening sessions have been resolved and verified:
 
 | # | Issue                                                                                                                                      | Location                                                                                                                                 | Status      |
 | - | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -80,6 +81,9 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 | 7 | **WhatsApp button validation**: Disabled with tooltip when receiver phone number is missing                                          | [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx)             | ✅ Resolved |
 | 8 | **`group_of` missing from EXPORTABLE_TABLES**: Column added to `clients` export definition                                       | [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py)                                   | ✅ Resolved |
 | 9 | **Duplicate imports in main.py**: Redundant `BaseModel` and `List` imports removed                                               | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py)                                           | ✅ Resolved |
+| 10 | **Document Studio persistence & temp cleanup**: Persisted rename/highlight/color/output_path via `PATCH /api/settings` + `localStorage`, isolated & cleaned up `process_pdf` temp directories | [PDFSplitter.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/PDFSplitter.jsx), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py) | ✅ Resolved |
+| 11 | **WAL-consistent backups, legacy migration & interval revert**: Switched backups/restore to SQLite `.backup()` under lock, fixed `"interval"` revert & legacy `"CommandCenter"` recovery/import | [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
+| 12 | **Event-loop responsiveness & UI hardening**: Offloaded blocking PDF/CSV/SMTP I/O, added `TabErrorBoundary`, lazy tab mounting, `AbortController`, memoized filters, immutable Settings state, and Light-mode control fixes | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx), [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx), [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx), [Settings.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/Settings.jsx), [History.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/History.jsx), [index.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/index.css) | ✅ Resolved |
 
 ---
 
@@ -105,14 +109,18 @@ All 9 issues identified in audits & May 13 session have been resolved and verifi
 
 | Component          | File                                             | Size       |
 | ------------------ | ------------------------------------------------ | ---------- |
-| Backend API        | `backend/main.py`                              | 906 lines  |
-| Database Layer     | `backend/database.py`                          | 723 lines  |
-| Desktop Launcher   | `backend/launcher.py`                          | 290 lines  |
-| Design System      | `frontend/src/index.css`                       | 1344 lines |
-| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 814 lines  |
-| Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 346 lines  |
-| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 611 lines  |
-| Settings UI        | `frontend/src/components/Settings.jsx`         | 741 lines  |
+| Backend API        | `backend/main.py`                              | 1053 lines |
+| Database Layer     | `backend/database.py`                          | 1113 lines |
+| Desktop Launcher   | `backend/launcher.py`                          | 320 lines  |
+| Design System      | `frontend/src/index.css`                       | 1526 lines |
+| App Shell          | `frontend/src/App.jsx`                         | 328 lines  |
+| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 1553 lines |
+| Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 454 lines  |
+| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 818 lines  |
+| Settings UI        | `frontend/src/components/Settings.jsx`         | 815 lines  |
+| History UI         | `frontend/src/components/History.jsx`          | 147 lines  |
+| Task Monitor UI    | `frontend/src/components/TaskMonitor.jsx`      | 173 lines  |
+| Status Toast UI    | `frontend/src/components/StatusToast.jsx`      | 54 lines   |
 | Build Script       | `Installer/build.py`                           | 191 lines  |
 
 ---

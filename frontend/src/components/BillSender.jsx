@@ -1,7 +1,59 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 
 const API_BASE = '/api';
+
+const COMPLETE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const parseEmailList = (raw) =>
+  (raw || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+const getActiveCcSegment = (raw) => {
+  const parts = (raw || '').split(',');
+  const segment = (parts[parts.length - 1] || '').trim();
+  const prefix = parts
+    .slice(0, -1)
+    .map(s => s.trim())
+    .filter(Boolean);
+  return { prefix, segment };
+};
+
+const replaceActiveCcSegment = (raw, emailsToAdd, excludeEmail = '') => {
+  const { prefix } = getActiveCcSegment(raw);
+  const additions = Array.isArray(emailsToAdd) ? emailsToAdd : [emailsToAdd];
+  const seen = new Set(prefix.map(e => e.toLowerCase()));
+  const excludeNorm = (excludeEmail || '').trim().toLowerCase();
+  const merged = [...prefix];
+  for (const addr of additions) {
+    const clean = (addr || '').trim();
+    const lower = clean.toLowerCase();
+    if (clean && lower !== excludeNorm && !seen.has(lower)) {
+      seen.add(lower);
+      merged.push(clean);
+    }
+  }
+  return merged.join(', ');
+};
+
+const appendEmailsToCc = (raw, emailsToAdd, excludeEmail = '') => {
+  const existing = parseEmailList(raw);
+  const additions = Array.isArray(emailsToAdd) ? emailsToAdd : [emailsToAdd];
+  const seen = new Set(existing.map(e => e.toLowerCase()));
+  const excludeNorm = (excludeEmail || '').trim().toLowerCase();
+  const merged = [...existing];
+  for (const addr of additions) {
+    const clean = (addr || '').trim();
+    const lower = clean.toLowerCase();
+    if (clean && lower !== excludeNorm && !seen.has(lower)) {
+      seen.add(lower);
+      merged.push(clean);
+    }
+  }
+  return merged.join(', ');
+};
 
 export default function BillSender({ settings, onStatus, isActive }) {
   const [files, setFiles] = useState([]);
@@ -26,53 +78,94 @@ export default function BillSender({ settings, onStatus, isActive }) {
   const [existingClientRecord, setExistingClientRecord] = useState(null);
   const fileInputRef = useRef(null);
 
-  // Registry + Autocomplete state
+  // Registry + Autocomplete state (single coordinated activeDropdown prevents clashes)
   const [registry, setRegistry] = useState([]);
   const [nameQuery, setNameQuery] = useState('');
   const [emailQuery, setEmailQuery] = useState('');
-  const [showNameDropdown, setShowNameDropdown] = useState(false);
-  const [showEmailDropdown, setShowEmailDropdown] = useState(false);
+  const [activeDropdown, setActiveDropdown] = useState(null); // null | 'group' | 'name' | 'email' | 'cc'
+  const [associatedSuggestions, setAssociatedSuggestions] = useState([]);
+  const [recentRecipients, setRecentRecipients] = useState([]);
   const nameDropRef = useRef(null);
   const emailDropRef = useRef(null);
+  const ccDropRef = useRef(null);
   const groupDropRef = useRef(null);
 
   // Group filter state
   const [groupFilter, setGroupFilter] = useState('');
-  const [showGroupDropdown, setShowGroupDropdown] = useState(false);
 
   // Auto-save dialog state
   const [showSavePrompt, setShowSavePrompt] = useState(false);
-  const [pendingDispatch, setPendingDispatch] = useState(null);
 
   // Fetch registry on mount and when tab becomes active
   useEffect(() => {
-    if (isActive !== false) {
-      fetch(`${API_BASE}/registry`)
-        .then(res => res.json())
-        .then(data => setRegistry(Array.isArray(data) ? data : []))
-        .catch(() => {});
-    }
+    if (isActive === false) return;
+    const controller = new AbortController();
+    fetch(`${API_BASE}/registry`, { signal: controller.signal })
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(data => setRegistry(Array.isArray(data) ? data : []))
+      .catch(err => {
+        if (err.name !== 'AbortError') console.error('Failed to load registry:', err);
+      });
+    return () => controller.abort();
   }, [isActive]);
 
-  // Close dropdowns on outside click
+  // Debounced fetch of associated co-recipients & recent history recipients
   useEffect(() => {
-    const handler = (e) => {
-      if (nameDropRef.current && !nameDropRef.current.contains(e.target)) setShowNameDropdown(false);
-      if (emailDropRef.current && !emailDropRef.current.contains(e.target)) setShowEmailDropdown(false);
-      if (groupDropRef.current && !groupDropRef.current.contains(e.target)) setShowGroupDropdown(false);
+    if (isActive === false) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams();
+      if (receiverEmail.trim()) params.set('email', receiverEmail.trim());
+      if (receiverName.trim()) params.set('name', receiverName.trim());
+      if (groupFilter.trim()) params.set('group', groupFilter.trim());
+      fetch(`${API_BASE}/recipient-suggestions?${params.toString()}`, { signal: controller.signal })
+        .then(res => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then(data => {
+          setAssociatedSuggestions(Array.isArray(data?.associated) ? data.associated : []);
+          setRecentRecipients(Array.isArray(data?.recent_recipients) ? data.recent_recipients : []);
+        })
+        .catch(err => {
+          if (err.name !== 'AbortError') console.error('Failed to load recipient suggestions:', err);
+        });
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
     };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+  }, [isActive, receiverEmail, receiverName, groupFilter]);
+
+  // Close active dropdown on outside click or Escape key
+  useEffect(() => {
+    const handleMouseDown = (e) => {
+      const insideAny = [nameDropRef, emailDropRef, ccDropRef, groupDropRef].some(
+        ref => ref.current && ref.current.contains(e.target)
+      );
+      if (!insideAny) setActiveDropdown(null);
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setActiveDropdown(null);
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
-  // Initialize form when settings load or change
+  // Initialize form when settings load or change (and recover if selected sender was removed)
   useEffect(() => {
     if (!settings) return;
-    if (!senderId && settings.senders?.length > 0) {
-      const firstSender = settings.senders[0];
-      setSenderId(firstSender.id);
-      if (firstSender.assigned_template_ids?.length > 0) {
-        setBillTypeId(firstSender.assigned_template_ids[0]);
+    const senders = settings.senders || [];
+    const hasValidSender = senderId && senders.some(s => s.id === senderId);
+    if (!hasValidSender) {
+      if (senders.length > 0) {
+        const firstSender = senders[0];
+        setSenderId(firstSender.id);
+        setBillTypeId(firstSender.assigned_template_ids?.[0] || '');
+      } else if (senderId) {
+        setSenderId('');
+        setBillTypeId('');
       }
     }
   }, [settings, senderId]);
@@ -90,30 +183,333 @@ export default function BillSender({ settings, onStatus, isActive }) {
     }
   }, [senderId, settings, billTypeId]);
 
-  // --- Autocomplete helpers ---
-  // Get distinct groups from registry
-  const distinctGroups = [...new Set(registry.filter(c => c.group_of).map(c => c.group_of))];
-  const filteredGroups = distinctGroups.filter(g => 
-    g.toLowerCase().includes(groupFilter.toLowerCase())
-  ).slice(0, 8);
+  // --- Autocomplete helpers (memoized for snappy typing on large registries) ---
+  const { distinctGroups, groupCounts, groupMembersByName, groupCanonicalByLower } = useMemo(() => {
+    const counts = new Map();
+    const byGroup = new Map();
+    const canonical = new Map();
+    for (const c of registry) {
+      const g = (c.group_of || '').trim();
+      if (g) {
+        const key = g.toLowerCase();
+        const label = canonical.get(key) || g;
+        if (!canonical.has(key)) canonical.set(key, label);
+        counts.set(label, (counts.get(label) || 0) + 1);
+        if (!byGroup.has(label)) byGroup.set(label, []);
+        byGroup.get(label).push(c);
+      }
+    }
+    return {
+      distinctGroups: Array.from(counts.keys()),
+      groupCounts: counts,
+      groupMembersByName: byGroup,
+      groupCanonicalByLower: canonical,
+    };
+  }, [registry]);
 
-  // Filter registry by group first, then by name/email query
-  const groupFilteredRegistry = groupFilter 
-    ? registry.filter(c => (c.group_of || '').toLowerCase() === groupFilter.toLowerCase())
-    : registry;
+  const filteredGroups = useMemo(() => {
+    const q = groupFilter.trim().toLowerCase();
+    if (!q) return distinctGroups.slice(0, 10);
+    return distinctGroups.filter(g => g.toLowerCase().includes(q)).slice(0, 10);
+  }, [distinctGroups, groupFilter]);
 
-  const filteredByName = groupFilteredRegistry.filter(c =>
-    nameQuery.length > 0 && c.name.toLowerCase().includes(nameQuery.toLowerCase())
-  ).slice(0, 8);
+  const groupFilteredRegistry = useMemo(() => {
+    if (!groupFilter.trim()) return registry;
+    const gf = groupFilter.trim().toLowerCase();
+    return registry.filter(c => (c.group_of || '').trim().toLowerCase() === gf);
+  }, [registry, groupFilter]);
 
-  const filteredByEmail = groupFilteredRegistry.filter(c =>
-    emailQuery.length > 0 && c.email && c.email.toLowerCase().includes(emailQuery.toLowerCase())
-  ).slice(0, 8);
+  const groupMembers = useMemo(
+    () => (groupFilter.trim() ? groupFilteredRegistry.slice(0, 8) : []),
+    [groupFilter, groupFilteredRegistry]
+  );
 
-  // When clicking on name input with group filter active but empty query, show all group members
-  const groupMembers = groupFilter 
-    ? groupFilteredRegistry.slice(0, 8)
-    : [];
+  // Receiver Name dropdown: matching clients FIRST (prefix-ranked, with fallback beyond groupFilter + recent history), then matching groups
+  const nameMatchingGroups = useMemo(() => {
+    const q = nameQuery.trim().toLowerCase();
+    if (!q) return [];
+    const activeGf = groupFilter.trim().toLowerCase();
+    return distinctGroups
+      .filter(g => g.toLowerCase().includes(q) && g.toLowerCase() !== activeGf)
+      .slice(0, 3);
+  }, [distinctGroups, nameQuery, groupFilter]);
+
+  const { filteredByName, recentByName } = useMemo(() => {
+    const q = nameQuery.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!q) return { filteredByName: [], recentByName: [] };
+
+    const scoreClient = (c, inActiveGroup) => {
+      const n = (c.name || '').trim().toLowerCase();
+      const e = (c.email || '').trim().toLowerCase();
+      const g = (c.group_of || '').trim().toLowerCase();
+      const groupBoost = inActiveGroup ? 0 : 10;
+      if (n.startsWith(q)) return 0 + groupBoost;
+      if (n.includes(` ${q}`)) return 1 + groupBoost;
+      if (n.includes(q)) return 2 + groupBoost;
+      if (e.includes(q)) return 3 + groupBoost;
+      if (g.includes(q)) return 4 + groupBoost;
+      return -1;
+    };
+
+    const activeGf = groupFilter.trim().toLowerCase();
+    const scored = [];
+    for (const c of registry) {
+      const inActiveGroup = !activeGf || (c.group_of || '').trim().toLowerCase() === activeGf;
+      const s = scoreClient(c, inActiveGroup);
+      if (s !== -1) scored.push({ client: c, score: s });
+    }
+    scored.sort((a, b) => a.score - b.score || (a.client.name || '').localeCompare(b.client.name || ''));
+    const clients = scored.slice(0, 8).map(item => item.client);
+
+    const seenKeys = new Set(
+      clients.map(c => (c.email || c.name || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const recents = [];
+    for (const r of recentRecipients) {
+      const rn = (r.name || '').trim();
+      const re = (r.email || '').trim();
+      if (!rn && !re) continue;
+      if (rn.toLowerCase().includes(q) || re.toLowerCase().includes(q)) {
+        const key = (re || rn).toLowerCase();
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          recents.push(r);
+          if (recents.length >= 3) break;
+        }
+      }
+    }
+
+    return { filteredByName: clients, recentByName: recents };
+  }, [groupFilter, registry, recentRecipients, nameQuery]);
+
+  // Receiver Email (To) dropdown: direct registry matches + matching group members + recent history
+  const emailDropdownData = useMemo(() => {
+    const q = emailQuery.trim().toLowerCase();
+    const seenEmails = new Set();
+    const direct = [];
+    const fromGroups = [];
+    const recent = [];
+
+    if (!q) {
+      if (groupFilter.trim()) {
+        for (const c of groupFilteredRegistry) {
+          const e = (c.email || '').trim();
+          if (e && !seenEmails.has(e.toLowerCase())) {
+            seenEmails.add(e.toLowerCase());
+            direct.push(c);
+            if (direct.length >= 6) break;
+          }
+        }
+      }
+      for (const r of recentRecipients) {
+        const e = (r.email || '').trim();
+        if (e && !seenEmails.has(e.toLowerCase())) {
+          seenEmails.add(e.toLowerCase());
+          recent.push(r);
+          if (recent.length >= 5) break;
+        }
+      }
+      return { direct, fromGroups, recent };
+    }
+
+    // 1. Direct registry matches (email or name)
+    for (const c of groupFilteredRegistry) {
+      const ce = (c.email || '').trim();
+      if (!ce) continue;
+      if (ce.toLowerCase().includes(q) || (c.name || '').toLowerCase().includes(q)) {
+        if (!seenEmails.has(ce.toLowerCase())) {
+          seenEmails.add(ce.toLowerCase());
+          direct.push(c);
+          if (direct.length >= 6) break;
+        }
+      }
+    }
+
+    // 2. Members of groups whose group_of matches q
+    for (const c of registry) {
+      const ce = (c.email || '').trim();
+      const cg = (c.group_of || '').trim();
+      if (!ce || !cg) continue;
+      if (cg.toLowerCase().includes(q) && !seenEmails.has(ce.toLowerCase())) {
+        seenEmails.add(ce.toLowerCase());
+        fromGroups.push(c);
+        if (fromGroups.length >= 6) break;
+      }
+    }
+
+    // 3. Recent dispatch history recipients matching q
+    for (const r of recentRecipients) {
+      const re = (r.email || '').trim();
+      if (!re || seenEmails.has(re.toLowerCase())) continue;
+      if (re.toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q)) {
+        seenEmails.add(re.toLowerCase());
+        recent.push(r);
+        if (recent.length >= 4) break;
+      }
+    }
+
+    return { direct, fromGroups, recent };
+  }, [emailQuery, groupFilter, groupFilteredRegistry, registry, recentRecipients]);
+
+  // Ghost suggestion pills (deduplicated against To / CC)
+  const ccEmailSet = useMemo(
+    () => new Set(parseEmailList(ccEmail).map(e => e.toLowerCase())),
+    [ccEmail]
+  );
+
+  const toGhostSuggestions = useMemo(() => {
+    const toNorm = receiverEmail.trim().toLowerCase();
+    return associatedSuggestions
+      .filter(s => s.email && s.email.toLowerCase() !== toNorm)
+      .slice(0, 5);
+  }, [associatedSuggestions, receiverEmail]);
+
+  const ccGhostSuggestions = useMemo(() => {
+    const toNorm = receiverEmail.trim().toLowerCase();
+    return associatedSuggestions
+      .filter(s => {
+        if (!s.email) return false;
+        const lower = s.email.toLowerCase();
+        return lower !== toNorm && !ccEmailSet.has(lower);
+      })
+      .slice(0, 6);
+  }, [associatedSuggestions, receiverEmail, ccEmailSet]);
+
+  // Detect when the trailing CC segment is already a complete finalized email
+  // (e.g. pre-filled by selectClient or previously selected) so focusing CC shows
+  // remaining suggestions and clicking appends rather than overwriting it.
+  const isFinalizedCcSegment = useMemo(() => {
+    const { segment } = getActiveCcSegment(ccEmail);
+    if (!segment || !COMPLETE_EMAIL_RE.test(segment)) return false;
+    const segLower = segment.toLowerCase();
+    const hasLongerMatch = (addr) => {
+      const l = (addr || '').trim().toLowerCase();
+      return l.length > segLower.length && l.startsWith(segLower);
+    };
+    for (const s of associatedSuggestions) {
+      if (hasLongerMatch(s.email)) return false;
+    }
+    for (const r of recentRecipients) {
+      if (hasLongerMatch(r.email)) return false;
+    }
+    for (const c of registry) {
+      if (hasLongerMatch(c.email)) return false;
+      for (const savedCc of parseEmailList(c.cc)) {
+        if (hasLongerMatch(savedCc)) return false;
+      }
+    }
+    return true;
+  }, [ccEmail, associatedSuggestions, recentRecipients, registry]);
+
+  // Comma-aware CC autocomplete dropdown
+  const ccDropdownData = useMemo(() => {
+    const { prefix, segment } = getActiveCcSegment(ccEmail);
+    const q = isFinalizedCcSegment ? '' : segment.toLowerCase();
+    const excludeSet = new Set(prefix.map(e => e.toLowerCase()));
+    if (isFinalizedCcSegment && segment) excludeSet.add(segment.toLowerCase());
+    const toNorm = receiverEmail.trim().toLowerCase();
+    if (toNorm) excludeSet.add(toNorm);
+
+    const seen = new Set(excludeSet);
+    const usual = [];
+    const groupActions = [];
+    const groupMemberEmails = [];
+    const contacts = [];
+    const recent = [];
+
+    // 1. Usual / associated co-recipients
+    for (const s of associatedSuggestions) {
+      const addr = (s.email || '').trim();
+      const lower = addr.toLowerCase();
+      if (!addr || seen.has(lower)) continue;
+      if (
+        !q ||
+        lower.includes(q) ||
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.group_of || '').toLowerCase().includes(q)
+      ) {
+        seen.add(lower);
+        usual.push(s);
+        if (usual.length >= 5) break;
+      }
+    }
+
+    // 2. Matching groups ("Add all from <Group>" + individual member emails)
+    const canonicalActiveGroup = groupFilter.trim()
+      ? groupCanonicalByLower.get(groupFilter.trim().toLowerCase())
+      : null;
+    const matchedGroups = q
+      ? distinctGroups.filter(g => g.toLowerCase().includes(q)).slice(0, 3)
+      : (canonicalActiveGroup ? [canonicalActiveGroup] : []);
+
+    for (const g of matchedGroups) {
+      const members = groupMembersByName.get(g) || [];
+      const addableEmails = [];
+      const groupSeen = new Set(excludeSet);
+      for (const m of members) {
+        const me = (m.email || '').trim();
+        if (me && !groupSeen.has(me.toLowerCase())) {
+          groupSeen.add(me.toLowerCase());
+          addableEmails.push(me);
+        }
+      }
+      if (addableEmails.length > 0) {
+        groupActions.push({ group: g, emails: addableEmails });
+      }
+      let addedForGroup = 0;
+      for (const m of members) {
+        const me = (m.email || '').trim();
+        const lower = me.toLowerCase();
+        if (me && !seen.has(lower)) {
+          seen.add(lower);
+          groupMemberEmails.push({ email: me, name: m.name, group_of: g });
+          addedForGroup += 1;
+          if (addedForGroup >= 4) break;
+        }
+      }
+    }
+
+    // 3. Registry primary emails & saved CCs
+    if (q) {
+      for (const c of registry) {
+        const ce = (c.email || '').trim();
+        if (ce && !seen.has(ce.toLowerCase())) {
+          if (
+            ce.toLowerCase().includes(q) ||
+            (c.name || '').toLowerCase().includes(q)
+          ) {
+            seen.add(ce.toLowerCase());
+            contacts.push({ email: ce, name: c.name, group_of: c.group_of || '' });
+            if (contacts.length >= 6) break;
+          }
+        }
+        if (contacts.length >= 6) break;
+        for (const savedCc of parseEmailList(c.cc)) {
+          const lower = savedCc.toLowerCase();
+          if (!seen.has(lower) && (lower.includes(q) || (c.name || '').toLowerCase().includes(q))) {
+            seen.add(lower);
+            contacts.push({ email: savedCc, name: `${c.name} (CC)`, group_of: c.group_of || '' });
+            if (contacts.length >= 6) break;
+          }
+        }
+        if (contacts.length >= 6) break;
+      }
+    }
+
+    // 4. Recent history recipients
+    for (const r of recentRecipients) {
+      const re = (r.email || '').trim();
+      const lower = re.toLowerCase();
+      if (!re || seen.has(lower)) continue;
+      if (!q || lower.includes(q) || (r.name || '').toLowerCase().includes(q)) {
+        seen.add(lower);
+        recent.push(r);
+        if (recent.length >= 4) break;
+      }
+    }
+
+    return { usual, groupActions, groupMemberEmails, contacts, recent };
+  }, [ccEmail, isFinalizedCcSegment, receiverEmail, associatedSuggestions, distinctGroups, groupFilter, groupCanonicalByLower, groupMembersByName, registry, recentRecipients]);
 
   const selectClient = (client) => {
     setReceiverName(client.name);
@@ -122,25 +518,71 @@ export default function BillSender({ settings, onStatus, isActive }) {
     setEmailQuery(client.email || '');
     setCcEmail(client.cc || '');
     setPhone(client.phone || '');
-    setShowNameDropdown(false);
-    setShowEmailDropdown(false);
+    setActiveDropdown(null);
+  };
+
+  const selectRecentForTo = (rec) => {
+    setReceiverEmail(rec.email || '');
+    setEmailQuery(rec.email || '');
+    if (!receiverName.trim() && rec.name) {
+      setReceiverName(rec.name);
+      setNameQuery(rec.name);
+    }
+    setActiveDropdown(null);
+  };
+
+  const applyToGhostSuggestion = (suggestion) => {
+    setReceiverEmail(suggestion.email);
+    setEmailQuery(suggestion.email);
+    if (!receiverName.trim() && suggestion.name) {
+      setReceiverName(suggestion.name);
+      setNameQuery(suggestion.name);
+    }
+    setActiveDropdown(null);
+  };
+
+  const handleAddCcGhost = (emailToAdd) => {
+    setCcEmail(prev => appendEmailsToCc(prev, emailToAdd, receiverEmail));
+    setActiveDropdown(null);
+  };
+
+  const handleAddAllCcGhosts = () => {
+    const all = ccGhostSuggestions.map(s => s.email);
+    setCcEmail(prev => appendEmailsToCc(prev, all, receiverEmail));
+    setActiveDropdown(null);
+  };
+
+  const handleSelectCcDropdownItem = (emailOrEmails) => {
+    setCcEmail(prev =>
+      isFinalizedCcSegment
+        ? appendEmailsToCc(prev, emailOrEmails, receiverEmail)
+        : replaceActiveCcSegment(prev, emailOrEmails, receiverEmail)
+    );
+    setActiveDropdown(null);
   };
 
   const handleNameChange = (val) => {
     setNameQuery(val);
     setReceiverName(val);
-    setShowNameDropdown(val.length > 0);
+    setActiveDropdown(val.length > 0 || (groupFilter.trim().length > 0 && groupMembers.length > 0) ? 'name' : null);
   };
 
   const handleEmailChange = (val) => {
     setEmailQuery(val);
     setReceiverEmail(val);
-    setShowEmailDropdown(val.length > 0);
+    setActiveDropdown('email');
+  };
+
+  const handleCcChange = (val) => {
+    setCcEmail(val);
+    setActiveDropdown('cc');
   };
 
   // --- File handling ---
   const addFiles = async (newFiles) => {
-    const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
+    const pdfs = Array.from(newFiles).filter(
+      f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
     if (pdfs.length > 0) {
       setFiles(prev => [...prev, ...pdfs]);
       
@@ -150,10 +592,12 @@ export default function BillSender({ settings, onStatus, isActive }) {
         formData.append('file', pdfs[0]);
         try {
           const res = await fetch('/api/analyze-pdf', { method: 'POST', body: formData });
-          const data = await res.json();
-          if (data.suggested_name) {
-            handleNameChange(data.suggested_name);
-            onStatus(`Detected client: ${data.suggested_name}`, 'info');
+          if (res.ok) {
+            const data = await res.json();
+            if (data.suggested_name) {
+              handleNameChange(data.suggested_name);
+              onStatus(`Detected client: ${data.suggested_name}`, 'info');
+            }
           }
         } catch (err) {
           console.error("Auto-extraction failed", err);
@@ -195,7 +639,7 @@ export default function BillSender({ settings, onStatus, isActive }) {
 
     try {
       const res = await fetch('/api/send-bill', { method: 'POST', body: formData });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       
       if (!res.ok) throw new Error(data.detail || "Dispatch failed.");
 
@@ -218,9 +662,13 @@ export default function BillSender({ settings, onStatus, isActive }) {
       onStatus('Please select at least one PDF invoice.', 'error');
       return;
     }
+    if (!senderId || !billTypeId) {
+      onStatus('Please configure a sender profile and assigned template in Settings first.', 'error');
+      return;
+    }
 
     const normName = receiverName.trim().toLowerCase();
-    const existing = registry.find(c => c.name.toLowerCase() === normName);
+    const existing = registry.find(c => (c.name || '').toLowerCase() === normName);
 
     if (existing) {
       // Check for differences
@@ -259,16 +707,16 @@ export default function BillSender({ settings, onStatus, isActive }) {
     }
 
     // Check if client exists in registry
+    const normEmail = receiverEmail.trim().toLowerCase();
     const isKnown = registry.some(c =>
-      c.name.toLowerCase() === receiverName.trim().toLowerCase() &&
-      c.email.toLowerCase() === receiverEmail.trim().toLowerCase()
+      (c.name || '').toLowerCase() === normName &&
+      (c.email || '').toLowerCase() === normEmail
     );
 
     const shouldPrompt = settings?.prompt_save_unknown_clients !== false;
 
     if (!isKnown && shouldPrompt && receiverName.trim() && receiverEmail.trim()) {
       // Show custom confirmation dialog
-      setPendingDispatch(true);
       setShowSavePrompt(true);
     } else {
       performDispatch();
@@ -316,7 +764,7 @@ export default function BillSender({ settings, onStatus, isActive }) {
         const rData = await rRes.json();
         setRegistry(Array.isArray(rData) ? rData : []);
       }
-    } catch (err) {
+    } catch {
       onStatus('Failed to update registry record.', 'error');
     }
 
@@ -355,13 +803,11 @@ export default function BillSender({ settings, onStatus, isActive }) {
       // Continue dispatch even if save fails
     }
     setShowSavePrompt(false);
-    setPendingDispatch(null);
     performDispatch();
   };
 
   const handleSkipAndDispatch = () => {
     setShowSavePrompt(false);
-    setPendingDispatch(null);
     performDispatch();
   };
 
@@ -384,18 +830,6 @@ export default function BillSender({ settings, onStatus, isActive }) {
     const selectedSender = settings.senders.find(s => s.id === senderId);
     const company = selectedSender?.company_name || "RAJANI & CO.";
     return text.replaceAll('{company}', company).replaceAll('{name}', receiverName || '[Name]');
-  };
-
-  const toggleManualEdit = () => {
-    setManualSubject(interpolate(currentBillType.subject));
-    setManualBody(interpolate(currentBillType.body));
-    setIsManualEdit(true);
-  };
-
-  const resetManualEdit = () => {
-    setIsManualEdit(false);
-    setManualSubject('');
-    setManualBody('');
   };
 
   if (!settings) return <div className="text-muted animate-fade-in">Establishing secure connection...</div>;
@@ -483,39 +917,113 @@ export default function BillSender({ settings, onStatus, isActive }) {
               </select>
             </div>
 
-            {/* Receiver Name — Autocomplete */}
+            {/* Receiver Name — Autocomplete (supports client & group name search) */}
             <div className="form-group" ref={nameDropRef}>
               <label>Receiver Name</label>
               <div className="autocomplete-wrapper">
-              <input
+                <input
                   type="text"
                   value={nameQuery}
                   onChange={e => handleNameChange(e.target.value)}
                   onFocus={() => {
-                    if (nameQuery.length > 0) setShowNameDropdown(true);
-                    else if (groupFilter && groupMembers.length > 0) setShowNameDropdown(true);
+                    if (nameQuery.length > 0 || (groupFilter.trim() && groupMembers.length > 0)) {
+                      setActiveDropdown('name');
+                    } else {
+                      setActiveDropdown(null);
+                    }
                   }}
                   required
-                  placeholder={groupFilter ? `Search in ${groupFilter}...` : "Start typing to search registry..."}
+                  placeholder={groupFilter ? `Search in ${groupFilter}...` : "Start typing name or group..."}
                   autoComplete="off"
                 />
-                {showNameDropdown && (filteredByName.length > 0 || (groupFilter && groupMembers.length > 0 && nameQuery.length === 0)) && (
+                {activeDropdown === 'name' && (
+                  (nameQuery.trim().length > 0 && (filteredByName.length > 0 || recentByName.length > 0 || nameMatchingGroups.length > 0)) ||
+                  (nameQuery.trim().length === 0 && groupFilter.trim().length > 0 && groupMembers.length > 0)
+                ) && (
                   <div className="autocomplete-dropdown">
-                    {(nameQuery.length > 0 ? filteredByName : groupMembers).map(c => (
-                      <div key={c.id} className="autocomplete-item" onClick={() => selectClient(c)}>
-                        <span className="ac-avatar">{c.name.charAt(0).toUpperCase()}</span>
-                        <div className="ac-info">
-                          <span className="ac-name">{c.name}</span>
-                          <span className="ac-email">{c.email || 'No email'}</span>
-                        </div>
-                      </div>
-                    ))}
+                    {((nameQuery.trim().length > 0 ? filteredByName : groupMembers).length > 0) && (
+                      <>
+                        {nameQuery.trim().length > 0 && (recentByName.length > 0 || nameMatchingGroups.length > 0) && (
+                          <div className="ac-section-header">Clients</div>
+                        )}
+                        {(nameQuery.trim().length > 0 ? filteredByName : groupMembers).map(c => (
+                          <div
+                            key={c.id}
+                            className="autocomplete-item"
+                            onClick={() => {
+                              if (groupFilter.trim() && (c.group_of || '').trim().toLowerCase() !== groupFilter.trim().toLowerCase()) {
+                                setGroupFilter((c.group_of || '').trim());
+                              }
+                              selectClient(c);
+                            }}
+                          >
+                            <span className="ac-avatar">{(c.name || '?').charAt(0).toUpperCase()}</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{c.name}</span>
+                              <span className="ac-email">{c.email || 'No email'}</span>
+                            </div>
+                            {c.group_of && <span className="ac-badge">🏢 {c.group_of}</span>}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {nameQuery.trim().length > 0 && recentByName.length > 0 && (
+                      <>
+                        <div className="ac-section-header">Recent Recipients</div>
+                        {recentByName.map(r => (
+                          <div
+                            key={`recent-name-${r.email || r.name}`}
+                            className="autocomplete-item"
+                            onClick={() => {
+                              setReceiverName(r.name || r.email || '');
+                              setNameQuery(r.name || r.email || '');
+                              if (r.email) {
+                                setReceiverEmail(r.email);
+                                setEmailQuery(r.email);
+                              }
+                              setActiveDropdown(null);
+                            }}
+                          >
+                            <span className="ac-avatar">🕒</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{r.name || r.email}</span>
+                              <span className="ac-email">{r.email || 'No email'}</span>
+                            </div>
+                            <span className="ac-badge">Recent</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {nameQuery.trim().length > 0 && nameMatchingGroups.length > 0 && (
+                      <>
+                        <div className="ac-section-header">Matching Groups</div>
+                        {nameMatchingGroups.map(g => (
+                          <div
+                            key={`grp-${g}`}
+                            className="autocomplete-item"
+                            onClick={() => {
+                              setGroupFilter(g);
+                              setNameQuery('');
+                              setReceiverName('');
+                              setActiveDropdown('name');
+                            }}
+                          >
+                            <span className="ac-avatar">🏢</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{g}</span>
+                              <span className="ac-email">{groupCounts.get(g) || 0} members — Filter &amp; show members</span>
+                            </div>
+                            <span className="ac-badge">Group</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Receiver Email — Autocomplete */}
+            {/* Receiver Email — Autocomplete + Grayed-out Associated Suggestions */}
             <div className="form-group" ref={emailDropRef}>
               <label>Receiver Email</label>
               <div className="autocomplete-wrapper">
@@ -523,30 +1031,254 @@ export default function BillSender({ settings, onStatus, isActive }) {
                   type="email"
                   value={emailQuery}
                   onChange={e => handleEmailChange(e.target.value)}
-                  onFocus={() => emailQuery.length > 0 && setShowEmailDropdown(true)}
+                  onFocus={() => setActiveDropdown('email')}
                   required
-                  placeholder="Start typing to search registry..."
+                  placeholder="Start typing email, name, or group..."
                   autoComplete="off"
                 />
-                {showEmailDropdown && filteredByEmail.length > 0 && (
+                {activeDropdown === 'email' && (
+                  emailDropdownData.direct.length > 0 ||
+                  emailDropdownData.fromGroups.length > 0 ||
+                  emailDropdownData.recent.length > 0
+                ) && (
                   <div className="autocomplete-dropdown">
-                    {filteredByEmail.map(c => (
-                      <div key={c.id} className="autocomplete-item" onClick={() => selectClient(c)}>
-                        <span className="ac-avatar">{c.name.charAt(0).toUpperCase()}</span>
-                        <div className="ac-info">
-                          <span className="ac-name">{c.email}</span>
-                          <span className="ac-email">{c.name}</span>
-                        </div>
-                      </div>
-                    ))}
+                    {emailDropdownData.direct.length > 0 && (
+                      <>
+                        {(emailDropdownData.fromGroups.length > 0 || emailDropdownData.recent.length > 0) && (
+                          <div className="ac-section-header">{groupFilter.trim() ? `In ${groupFilter}` : 'Registry Contacts'}</div>
+                        )}
+                        {emailDropdownData.direct.map(c => (
+                          <div key={c.id} className="autocomplete-item" onClick={() => selectClient(c)}>
+                            <span className="ac-avatar">{(c.name || '?').charAt(0).toUpperCase()}</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{c.email}</span>
+                              <span className="ac-email">{c.name}</span>
+                            </div>
+                            {c.group_of && <span className="ac-badge">🏢 {c.group_of}</span>}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {emailDropdownData.fromGroups.length > 0 && (
+                      <>
+                        <div className="ac-section-header">From Matching Groups</div>
+                        {emailDropdownData.fromGroups.map(c => (
+                          <div
+                            key={`gmem-${c.id}`}
+                            className="autocomplete-item"
+                            onClick={() => {
+                              if (groupFilter.trim() && groupFilter.trim().toLowerCase() !== (c.group_of || '').trim().toLowerCase()) {
+                                setGroupFilter(c.group_of || '');
+                              }
+                              selectClient(c);
+                            }}
+                          >
+                            <span className="ac-avatar">🏢</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{c.email}</span>
+                              <span className="ac-email">{c.name}</span>
+                            </div>
+                            <span className="ac-badge">{c.group_of}</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {emailDropdownData.recent.length > 0 && (
+                      <>
+                        <div className="ac-section-header">Recent Recipients</div>
+                        {emailDropdownData.recent.map(r => (
+                          <div key={`rec-${r.email}`} className="autocomplete-item" onClick={() => selectRecentForTo(r)}>
+                            <span className="ac-avatar">🕒</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{r.email}</span>
+                              <span className="ac-email">{r.name || 'Recent dispatch'}</span>
+                            </div>
+                            <span className="ac-badge">{r.count}x</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
+              {toGhostSuggestions.length > 0 && (
+                <div className="ghost-suggestions-row" aria-label="Related email suggestions">
+                  <span className="ghost-suggestions-label">Related:</span>
+                  {toGhostSuggestions.map(s => {
+                    const alreadyInCc = ccEmailSet.has(s.email.toLowerCase());
+                    const tooltip = `${s.name ? `${s.name} · ` : ''}${s.source_label}${s.frequency > 0 ? ` (${s.frequency}x)` : ''}`;
+                    return (
+                      <div key={`to-ghost-${s.email}`} className="ghost-pill-group" title={tooltip}>
+                        <button
+                          type="button"
+                          className="ghost-pill-main"
+                          onClick={() => applyToGhostSuggestion(s)}
+                        >
+                          <span>{s.email}</span>
+                          <span className="ghost-pill-tag">{s.source_label}</span>
+                        </button>
+                        {!alreadyInCc && (
+                          <button
+                            type="button"
+                            className="ghost-pill-cc"
+                            title={`Add ${s.email} to CC`}
+                            onClick={() => handleAddCcGhost(s.email)}
+                          >
+                            +CC
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <div className="form-group">
+            {/* CC Email — Comma-Aware Autocomplete + Grayed-out Co-Recipient Suggestions */}
+            <div className="form-group" ref={ccDropRef}>
               <label>CC Email (Carbon Copy)</label>
-              <input type="text" value={ccEmail} onChange={e => setCcEmail(e.target.value)} placeholder="Ex. manager@example.com" />
+              <div className="autocomplete-wrapper">
+                <input
+                  type="text"
+                  value={ccEmail}
+                  onChange={e => handleCcChange(e.target.value)}
+                  onFocus={() => setActiveDropdown('cc')}
+                  placeholder="Ex. manager@example.com, accounts@example.com or group name..."
+                  autoComplete="off"
+                />
+                {activeDropdown === 'cc' && (
+                  ccDropdownData.usual.length > 0 ||
+                  ccDropdownData.groupActions.length > 0 ||
+                  ccDropdownData.groupMemberEmails.length > 0 ||
+                  ccDropdownData.contacts.length > 0 ||
+                  ccDropdownData.recent.length > 0
+                ) && (
+                  <div className="autocomplete-dropdown">
+                    {ccDropdownData.usual.length > 0 && (
+                      <>
+                        <div className="ac-section-header">Usual &amp; Associated</div>
+                        {ccDropdownData.usual.map(s => (
+                          <div
+                            key={`cc-usual-${s.email}`}
+                            className="autocomplete-item"
+                            onClick={() => handleSelectCcDropdownItem(s.email)}
+                          >
+                            <span className="ac-avatar">+</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{s.email}</span>
+                              <span className="ac-email">{s.name || s.group_of || s.source_label}</span>
+                            </div>
+                            <span className="ac-badge">
+                              {s.source_label}{s.frequency > 0 ? ` · ${s.frequency}x` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {(ccDropdownData.groupActions.length > 0 || ccDropdownData.groupMemberEmails.length > 0) && (
+                      <>
+                        <div className="ac-section-header">Groups</div>
+                        {ccDropdownData.groupActions.map(ga => (
+                          <div
+                            key={`cc-grp-all-${ga.group}`}
+                            className="autocomplete-item"
+                            onClick={() => handleSelectCcDropdownItem(ga.emails)}
+                          >
+                            <span className="ac-avatar">🏢</span>
+                            <div className="ac-info">
+                              <span className="ac-name">Add all from {ga.group}</span>
+                              <span className="ac-email">{ga.emails.join(', ')}</span>
+                            </div>
+                            <span className="ac-badge">{ga.emails.length} email{ga.emails.length !== 1 ? 's' : ''}</span>
+                          </div>
+                        ))}
+                        {ccDropdownData.groupMemberEmails.map(m => (
+                          <div
+                            key={`cc-grp-mem-${m.email}`}
+                            className="autocomplete-item"
+                            onClick={() => handleSelectCcDropdownItem(m.email)}
+                          >
+                            <span className="ac-avatar">{(m.name || '?').charAt(0).toUpperCase()}</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{m.email}</span>
+                              <span className="ac-email">{m.name}</span>
+                            </div>
+                            <span className="ac-badge">🏢 {m.group_of}</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {ccDropdownData.contacts.length > 0 && (
+                      <>
+                        <div className="ac-section-header">Registry Contacts</div>
+                        {ccDropdownData.contacts.map(c => (
+                          <div
+                            key={`cc-reg-${c.email}`}
+                            className="autocomplete-item"
+                            onClick={() => handleSelectCcDropdownItem(c.email)}
+                          >
+                            <span className="ac-avatar">{(c.name || '?').charAt(0).toUpperCase()}</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{c.email}</span>
+                              <span className="ac-email">{c.name}</span>
+                            </div>
+                            {c.group_of && <span className="ac-badge">🏢 {c.group_of}</span>}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {ccDropdownData.recent.length > 0 && (
+                      <>
+                        <div className="ac-section-header">Recent Recipients</div>
+                        {ccDropdownData.recent.map(r => (
+                          <div
+                            key={`cc-rec-${r.email}`}
+                            className="autocomplete-item"
+                            onClick={() => handleSelectCcDropdownItem(r.email)}
+                          >
+                            <span className="ac-avatar">🕒</span>
+                            <div className="ac-info">
+                              <span className="ac-name">{r.email}</span>
+                              <span className="ac-email">{r.name || 'Recent dispatch'}</span>
+                            </div>
+                            <span className="ac-badge">{r.count}x</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+              {ccGhostSuggestions.length > 0 && (
+                <div className="ghost-suggestions-row" aria-label="Suggested CC recipients">
+                  <span className="ghost-suggestions-label">Suggested:</span>
+                  {ccGhostSuggestions.map(s => {
+                    const tooltip = `${s.name ? `${s.name} · ` : ''}${s.source_label}${s.frequency > 0 ? ` (${s.frequency}x)` : ''} — click to add to CC`;
+                    return (
+                      <button
+                        key={`cc-ghost-${s.email}`}
+                        type="button"
+                        className="ghost-pill"
+                        title={tooltip}
+                        onClick={() => handleAddCcGhost(s.email)}
+                      >
+                        <span>+ {s.email}</span>
+                        <span className="ghost-pill-tag">{s.source_label}</span>
+                      </button>
+                    );
+                  })}
+                  {ccGhostSuggestions.length >= 2 && (
+                    <button
+                      type="button"
+                      className="ghost-pill ghost-pill-all"
+                      title="Append all suggested emails to CC"
+                      onClick={handleAddAllCcGhosts}
+                    >
+                      + Add all ({ccGhostSuggestions.length})
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -558,22 +1290,29 @@ export default function BillSender({ settings, onStatus, isActive }) {
                 <input
                   type="text"
                   value={groupFilter}
-                  onChange={e => { setGroupFilter(e.target.value); setShowGroupDropdown(e.target.value.length > 0); }}
-                  onFocus={() => { if (groupFilter.length > 0) setShowGroupDropdown(true); else if (distinctGroups.length > 0) setShowGroupDropdown(true); }}
+                  onChange={e => { setGroupFilter(e.target.value); setActiveDropdown('group'); }}
+                  onFocus={() => { if (distinctGroups.length > 0) setActiveDropdown('group'); }}
                   placeholder="Filter by group (optional)..."
                   autoComplete="off"
                 />
                 {groupFilter && (
-                  <button type="button" className="search-clear" style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)' }} onClick={() => { setGroupFilter(''); setShowGroupDropdown(false); }}>✕</button>
+                  <button
+                    type="button"
+                    className="search-clear"
+                    style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)' }}
+                    onClick={() => { setGroupFilter(''); setActiveDropdown(null); }}
+                  >
+                    ✕
+                  </button>
                 )}
-                {showGroupDropdown && (groupFilter.length > 0 ? filteredGroups : distinctGroups).length > 0 && (
+                {activeDropdown === 'group' && filteredGroups.length > 0 && (
                   <div className="autocomplete-dropdown">
-                    {(groupFilter.length > 0 ? filteredGroups : distinctGroups).map(g => (
-                      <div key={g} className="autocomplete-item" onClick={() => { setGroupFilter(g); setShowGroupDropdown(false); }}>
+                    {filteredGroups.map(g => (
+                      <div key={g} className="autocomplete-item" onClick={() => { setGroupFilter(g); setActiveDropdown(null); }}>
                         <span className="ac-avatar">🏢</span>
                         <div className="ac-info">
                           <span className="ac-name">{g}</span>
-                          <span className="ac-email">{registry.filter(c => c.group_of === g).length} members</span>
+                          <span className="ac-email">{groupCounts.get(g) || 0} members</span>
                         </div>
                       </div>
                     ))}
@@ -713,8 +1452,8 @@ export default function BillSender({ settings, onStatus, isActive }) {
               <br />Would you like to save them for future dispatches?
             </p>
             <div className="confirm-actions">
-              <button className="secondary-btn" onClick={handleSkipAndDispatch}>Skip & Send</button>
-              <button className="primary-btn" style={{ width: 'auto' }} onClick={handleSaveAndDispatch}>Save & Send</button>
+              <button type="button" className="secondary-btn" onClick={handleSkipAndDispatch}>Skip & Send</button>
+              <button type="button" className="primary-btn" style={{ width: 'auto' }} onClick={handleSaveAndDispatch}>Save & Send</button>
             </div>
           </div>
         </div>
@@ -803,8 +1542,8 @@ export default function BillSender({ settings, onStatus, isActive }) {
             </div>
 
             <div className="modal-actions" style={{ justifyContent: 'flex-end', gap: '0.75rem' }}>
-              <button className="secondary-btn" onClick={handleSkipUpdateAndDispatch}>Skip Update & Send</button>
-              <button className="primary-btn" style={{ width: 'auto' }} onClick={handleExecuteUpdateAndDispatch}>Update & Send</button>
+              <button type="button" className="secondary-btn" onClick={handleSkipUpdateAndDispatch}>Skip Update & Send</button>
+              <button type="button" className="primary-btn" style={{ width: 'auto' }} onClick={handleExecuteUpdateAndDispatch}>Update & Send</button>
             </div>
           </div>
         </div>

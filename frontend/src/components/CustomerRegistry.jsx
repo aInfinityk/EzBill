@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 
 const API_BASE = '/api';
 
-export default function CustomerRegistry({ settings, onStatus, isActive }) {
+export default function CustomerRegistry({ onStatus, isActive }) {
   const [clients, setClients] = useState([]);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
@@ -15,23 +15,94 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
   const [importPreview, setImportPreview] = useState(null);
   const [importOptions, setImportOptions] = useState({ extractNames: true, duplicateAction: 'skip' });
   const [importSearch, setImportSearch] = useState('');
+  const [activeGroupDropdown, setActiveGroupDropdown] = useState(null); // null | 'add' | 'inline'
+  const [inlineDropdownPos, setInlineDropdownPos] = useState(null);
   const nameRef = useRef(null);
   const fileInputRef = useRef(null);
+  const addGroupDropRef = useRef(null);
+  const inlineGroupWrapRef = useRef(null);
+  const inlineGroupMenuRef = useRef(null);
 
-  const fetchClients = async () => {
+  const fetchClients = useCallback(async (signal) => {
     try {
-      const res = await fetch(`${API_BASE}/registry`);
+      const res = await fetch(`${API_BASE}/registry`, signal ? { signal } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setClients(data);
-    } catch {
+      const list = Array.isArray(data) ? data : [];
+      setClients(list);
+      setSelectedIds(prev => {
+        if (prev.length === 0) return prev;
+        const validIds = new Set(list.map(c => c.id));
+        const next = prev.filter(id => validIds.has(id));
+        return next.length === prev.length ? prev : next;
+      });
+    } catch (err) {
+      if (err.name === 'AbortError') return;
       onStatus('Failed to load registry.', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [onStatus]);
 
-  useEffect(() => { if (isActive !== false) fetchClients(); }, [isActive]);
+  useEffect(() => {
+    if (isActive === false) return;
+    const controller = new AbortController();
+    fetchClients(controller.signal);
+    return () => controller.abort();
+  }, [isActive, fetchClients]);
   useEffect(() => { if (showModal && nameRef.current) nameRef.current.focus(); }, [showModal]);
+
+  // Close group autocomplete on outside click, Escape, or scroll
+  useEffect(() => {
+    if (!activeGroupDropdown) return;
+    const handleMouseDown = (e) => {
+      const insideAdd = addGroupDropRef.current && addGroupDropRef.current.contains(e.target);
+      const insideInlineWrap = inlineGroupWrapRef.current && inlineGroupWrapRef.current.contains(e.target);
+      const insideInlineMenu = inlineGroupMenuRef.current && inlineGroupMenuRef.current.contains(e.target);
+      if (!insideAdd && !insideInlineWrap && !insideInlineMenu) {
+        setActiveGroupDropdown(null);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setActiveGroupDropdown(null);
+    };
+    const handleScroll = (e) => {
+      if (activeGroupDropdown === 'inline' && inlineGroupMenuRef.current && inlineGroupMenuRef.current.contains(e.target)) {
+        return;
+      }
+      if (activeGroupDropdown === 'inline') setActiveGroupDropdown(null);
+    };
+    const handleResize = () => {
+      if (activeGroupDropdown === 'inline') setActiveGroupDropdown(null);
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [activeGroupDropdown]);
+
+  const openInlineGroupDropdown = () => {
+    if (inlineGroupWrapRef.current) {
+      const rect = inlineGroupWrapRef.current.getBoundingClientRect();
+      const width = Math.max(rect.width, 200);
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openAbove = spaceBelow < 220 && rect.top > spaceBelow;
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 12));
+      setInlineDropdownPos({
+        top: openAbove ? 'auto' : `${rect.bottom + 4}px`,
+        bottom: openAbove ? `${window.innerHeight - rect.top + 4}px` : 'auto',
+        left: `${left}px`,
+        width: `${width}px`,
+      });
+    }
+    setActiveGroupDropdown('inline');
+  };
 
   const handleAdd = async () => {
     if (!newClient.name.trim()) { onStatus('Client name is required.', 'error'); return; }
@@ -41,12 +112,15 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newClient)
       });
-      const data = await res.json();
-      if (data.status === 'success') {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'success') {
         onStatus(`${newClient.name} added to registry.`, 'success');
         setNewClient({ name: '', email: '', cc: '', phone: '', group_of: '' });
         setShowModal(false);
+        setActiveGroupDropdown(null);
         fetchClients();
+      } else {
+        onStatus(data.detail || 'Failed to add client.', 'error');
       }
     } catch {
       onStatus('Failed to add client.', 'error');
@@ -72,7 +146,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       } else {
         onStatus(data.detail || 'Failed to analyze CSV.', 'error');
       }
-    } catch (err) {
+    } catch {
       onStatus('Failed to analyze CSV.', 'error');
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -85,13 +159,11 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
     setLoading(true);
     
     const payload = { create: [], update: [] };
-    let skippedInvalid = 0;
     
     importPreview.forEach(record => {
       let finalName = record.original_name;
       
       if (record.status === 'invalid') {
-        skippedInvalid++;
         return;
       }
       
@@ -99,7 +171,6 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
         if (importOptions.extractNames) {
           finalName = record.suggested_name;
         } else {
-          skippedInvalid++;
           return;
         }
       }
@@ -139,11 +210,12 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       if (res.ok && data.status === 'success') {
         onStatus(data.message, 'success');
         setImportPreview(null);
+        setImportSearch('');
         fetchClients();
       } else {
         onStatus(data.detail || 'Failed to execute import.', 'error');
       }
-    } catch (err) {
+    } catch {
       onStatus('Failed to execute import.', 'error');
     } finally {
       setLoading(false);
@@ -152,9 +224,11 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
 
   const handleDelete = async (client) => {
     try {
-      await fetch(`${API_BASE}/registry/${client.id}`, { method: 'DELETE' });
+      const res = await fetch(`${API_BASE}/registry/${client.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
       onStatus(`${client.name} removed.`, 'success');
       setDeletingClient(null);
+      setSelectedIds(prev => prev.filter(id => id !== client.id));
       fetchClients();
     } catch {
       onStatus('Failed to delete client.', 'error');
@@ -162,6 +236,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
   };
 
   const handleEdit = (client) => {
+    setActiveGroupDropdown(null);
     setEditingClient({ ...client });
   };
 
@@ -173,11 +248,14 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(editingClient)
       });
-      const data = await res.json();
-      if (data.status === 'success') {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'success') {
         onStatus(`${editingClient.name} updated.`, 'success');
         setEditingClient(null);
+        setActiveGroupDropdown(null);
         fetchClients();
+      } else {
+        onStatus(data.detail || 'Failed to update client.', 'error');
       }
     } catch {
       onStatus('Failed to update client.', 'error');
@@ -208,11 +286,13 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedIds })
       });
-      const data = await res.json();
-      if (data.status === 'success') {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'success') {
         onStatus(`Successfully deleted ${data.deleted_count} clients.`, 'success');
         setSelectedIds([]);
         fetchClients();
+      } else {
+        onStatus(data.detail || 'Failed to perform bulk deletion.', 'error');
       }
     } catch {
       onStatus('Failed to perform bulk deletion.', 'error');
@@ -233,7 +313,9 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
       c.added_at || ''
     ]);
     
-    const csvContent = [headers, ...rows].map(r => r.map(cell => `"${cell}"`).join(',')).join('\n');
+    const csvContent = [headers, ...rows]
+      .map(r => r.map(cell => `"${String(cell ?? '').replaceAll('"', '""')}"`).join(','))
+      .join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
@@ -243,12 +325,62 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const filtered = clients.filter(c => {
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  const { distinctGroups, groupCounts } = useMemo(() => {
+    const counts = new Map();
+    const canonical = new Map();
+    for (const c of clients) {
+      const g = (c.group_of || '').trim();
+      if (g) {
+        const key = g.toLowerCase();
+        const label = canonical.get(key) || g;
+        if (!canonical.has(key)) canonical.set(key, label);
+        counts.set(label, (counts.get(label) || 0) + 1);
+      }
+    }
+    return { distinctGroups: Array.from(counts.keys()), groupCounts: counts };
+  }, [clients]);
+
+  const filteredAddGroups = useMemo(() => {
+    const q = (newClient.group_of || '').trim().toLowerCase();
+    if (!q) return distinctGroups.slice(0, 8);
+    return distinctGroups.filter(g => g.toLowerCase().includes(q)).slice(0, 8);
+  }, [distinctGroups, newClient.group_of]);
+
+  const filteredInlineGroups = useMemo(() => {
+    const q = (editingClient?.group_of || '').trim().toLowerCase();
+    if (!q) return distinctGroups.slice(0, 8);
+    return distinctGroups.filter(g => g.toLowerCase().includes(q)).slice(0, 8);
+  }, [distinctGroups, editingClient?.group_of]);
+
+  const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    return c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q) || (c.cc || '').toLowerCase().includes(q) || (c.phone || '').includes(q) || (c.group_of || '').toLowerCase().includes(q);
-  });
+    if (!q) return clients;
+    return clients.filter(c =>
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.cc || '').toLowerCase().includes(q) ||
+      (c.phone || '').toLowerCase().includes(q) ||
+      (c.group_of || '').toLowerCase().includes(q)
+    );
+  }, [clients, search]);
+
+  const filteredImportPreview = useMemo(() => {
+    if (!importPreview) return [];
+    const iq = importSearch.toLowerCase();
+    if (!iq) return importPreview;
+    return importPreview.filter(r =>
+      (r.original_name || '').toLowerCase().includes(iq) ||
+      (r.original_email || '').toLowerCase().includes(iq) ||
+      (r.cc || '').toLowerCase().includes(iq) ||
+      (r.phone || '').toLowerCase().includes(iq) ||
+      (r.group_of || '').toLowerCase().includes(iq)
+    );
+  }, [importPreview, importSearch]);
 
   return (
     <div className="animate-fade-in">
@@ -348,35 +480,50 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
                   <tr key={client.id} className="registry-row editing-row">
                     <td className="registry-cell"></td>
                     <td className="registry-cell name-cell">
-                      <span className="client-avatar">{editingClient.name.charAt(0).toUpperCase()}</span>
-                      <input type="text" value={editingClient.name} onChange={e => setEditingClient({...editingClient, name: e.target.value})} className="inline-edit-input" />
+                      <span className="client-avatar">{(editingClient.name || '?').charAt(0).toUpperCase()}</span>
+                      <input type="text" value={editingClient.name || ''} onChange={e => setEditingClient({...editingClient, name: e.target.value})} className="inline-edit-input" />
                     </td>
-                    <td className="registry-cell"><input type="text" value={editingClient.group_of || ''} onChange={e => setEditingClient({...editingClient, group_of: e.target.value})} className="inline-edit-input" placeholder="Group" /></td>
-                    <td className="registry-cell"><input type="email" value={editingClient.email} onChange={e => setEditingClient({...editingClient, email: e.target.value})} className="inline-edit-input" /></td>
-                    <td className="registry-cell"><input type="text" value={editingClient.cc} onChange={e => setEditingClient({...editingClient, cc: e.target.value})} className="inline-edit-input" /></td>
-                    <td className="registry-cell"><input type="text" value={editingClient.phone} onChange={e => setEditingClient({...editingClient, phone: e.target.value})} className="inline-edit-input" /></td>
+                    <td className="registry-cell">
+                      <div className="autocomplete-wrapper" ref={inlineGroupWrapRef}>
+                        <input
+                          type="text"
+                          value={editingClient.group_of || ''}
+                          onChange={e => {
+                            setEditingClient({ ...editingClient, group_of: e.target.value });
+                            openInlineGroupDropdown();
+                          }}
+                          onFocus={openInlineGroupDropdown}
+                          className="inline-edit-input"
+                          placeholder="Group"
+                          autoComplete="off"
+                        />
+                      </div>
+                    </td>
+                    <td className="registry-cell"><input type="email" value={editingClient.email || ''} onChange={e => setEditingClient({...editingClient, email: e.target.value})} className="inline-edit-input" /></td>
+                    <td className="registry-cell"><input type="text" value={editingClient.cc || ''} onChange={e => setEditingClient({...editingClient, cc: e.target.value})} className="inline-edit-input" /></td>
+                    <td className="registry-cell"><input type="text" value={editingClient.phone || ''} onChange={e => setEditingClient({...editingClient, phone: e.target.value})} className="inline-edit-input" /></td>
                     <td className="registry-cell date-cell">
                       {client.added_at ? new Date(client.added_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}
                     </td>
                     <td className="registry-cell">
                       <div style={{ display: 'flex', gap: '0.25rem' }}>
-                        <button className="icon-btn" onClick={handleSaveEdit} title="Save changes" style={{ color: '#22c55e' }}>✔</button>
-                        <button className="icon-btn" onClick={() => setEditingClient(null)} title="Cancel edit" style={{ color: '#ef4444' }}>✕</button>
+                        <button type="button" className="icon-btn" onClick={handleSaveEdit} title="Save changes" style={{ color: '#22c55e' }}>✔</button>
+                        <button type="button" className="icon-btn" onClick={() => { setEditingClient(null); setActiveGroupDropdown(null); }} title="Cancel edit" style={{ color: '#ef4444' }}>✕</button>
                       </div>
                     </td>
                   </tr>
                 ) : (
-                  <tr key={client.id} className={`registry-row ${selectedIds.includes(client.id) ? 'selected' : ''}`}>
+                  <tr key={client.id} className={`registry-row ${selectedIdSet.has(client.id) ? 'selected' : ''}`}>
                     <td className="registry-cell">
                       <input 
                         type="checkbox" 
-                        checked={selectedIds.includes(client.id)} 
+                        checked={selectedIdSet.has(client.id)} 
                         onChange={() => toggleSelection(client.id)}
                         className="registry-checkbox"
                       />
                     </td>
                     <td className="registry-cell name-cell" onClick={() => toggleSelection(client.id)} style={{ cursor: 'pointer' }}>
-                      <span className="client-avatar">{client.name.charAt(0).toUpperCase()}</span>
+                      <span className="client-avatar">{(client.name || '?').charAt(0).toUpperCase()}</span>
                       {client.name}
                     </td>
                     <td className="registry-cell">{client.group_of || <span className="text-muted">—</span>}</td>
@@ -397,6 +544,41 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Fixed-position Group Autocomplete for Inline Table Editing (never clipped by table overflow) */}
+      {editingClient && activeGroupDropdown === 'inline' && inlineDropdownPos && filteredInlineGroups.length > 0 && (
+        <div
+          ref={inlineGroupMenuRef}
+          className="autocomplete-dropdown"
+          style={{
+            position: 'fixed',
+            top: inlineDropdownPos.top,
+            bottom: inlineDropdownPos.bottom,
+            left: inlineDropdownPos.left,
+            width: inlineDropdownPos.width,
+            right: 'auto',
+            zIndex: 1500,
+          }}
+        >
+          {filteredInlineGroups.map(g => (
+            <div
+              key={`inline-grp-${g}`}
+              className="autocomplete-item"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setEditingClient(prev => (prev ? { ...prev, group_of: g } : prev));
+                setActiveGroupDropdown(null);
+              }}
+            >
+              <span className="ac-avatar">🏢</span>
+              <div className="ac-info">
+                <span className="ac-name">{g}</span>
+                <span className="ac-email">{groupCounts.get(g) || 0} members</span>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -421,7 +603,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
 
       {/* Add Client Modal */}
       {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
+        <div className="modal-overlay" onClick={() => { setShowModal(false); setActiveGroupDropdown(null); }}>
           <div className="modal-form glass-panel animate-fade-in" onClick={e => e.stopPropagation()}>
             <h2 style={{ marginBottom: '0.5rem' }}>Add New Client</h2>
             <p className="text-muted" style={{ marginBottom: '1.5rem', fontSize: '0.85rem' }}>
@@ -438,19 +620,53 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
             </div>
             <div className="form-group">
               <label>CC Email (Carbon Copy)</label>
-              <input type="email" value={newClient.cc} onChange={e => setNewClient({ ...newClient, cc: e.target.value })} placeholder="e.g. manager@acme.com" />
+              <input type="text" value={newClient.cc} onChange={e => setNewClient({ ...newClient, cc: e.target.value })} placeholder="e.g. manager@acme.com" />
             </div>
             <div className="form-group">
               <label>Phone Number</label>
               <input type="text" value={newClient.phone} onChange={e => setNewClient({ ...newClient, phone: e.target.value })} placeholder="e.g. +91 9876543210" />
             </div>
-            <div className="form-group">
+            <div className="form-group" ref={addGroupDropRef}>
               <label>Group / Parent Company</label>
-              <input type="text" value={newClient.group_of} onChange={e => setNewClient({ ...newClient, group_of: e.target.value })} placeholder="e.g. Tata Group" />
+              <div className="autocomplete-wrapper">
+                <input
+                  type="text"
+                  value={newClient.group_of}
+                  onChange={e => {
+                    setNewClient({ ...newClient, group_of: e.target.value });
+                    if (distinctGroups.length > 0) setActiveGroupDropdown('add');
+                  }}
+                  onFocus={() => {
+                    if (distinctGroups.length > 0) setActiveGroupDropdown('add');
+                  }}
+                  placeholder="e.g. Tata Group"
+                  autoComplete="off"
+                />
+                {activeGroupDropdown === 'add' && filteredAddGroups.length > 0 && (
+                  <div className="autocomplete-dropdown">
+                    {filteredAddGroups.map(g => (
+                      <div
+                        key={`add-grp-${g}`}
+                        className="autocomplete-item"
+                        onClick={() => {
+                          setNewClient(prev => ({ ...prev, group_of: g }));
+                          setActiveGroupDropdown(null);
+                        }}
+                      >
+                        <span className="ac-avatar">🏢</span>
+                        <div className="ac-info">
+                          <span className="ac-name">{g}</span>
+                          <span className="ac-email">{groupCounts.get(g) || 0} members</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="modal-actions">
-              <button className="secondary-btn" onClick={() => setShowModal(false)}>Cancel</button>
+              <button className="secondary-btn" onClick={() => { setShowModal(false); setActiveGroupDropdown(null); }}>Cancel</button>
               <button className="primary-btn" style={{ width: 'auto' }} onClick={handleAdd}>Save Client</button>
             </div>
           </div>
@@ -459,7 +675,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
 
       {/* Import Preview Modal */}
       {importPreview && (
-        <div className="modal-overlay" onClick={() => setImportPreview(null)}>
+        <div className="modal-overlay" onClick={() => { setImportPreview(null); setImportSearch(''); }}>
           <div className="modal-form glass-panel animate-fade-in" style={{ maxWidth: '920px' }} onClick={e => e.stopPropagation()}>
             <h2 style={{ marginBottom: '0.5rem' }}>Import Analysis</h2>
             <p className="text-muted" style={{ marginBottom: '1.5rem', fontSize: '0.85rem' }}>
@@ -519,16 +735,7 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {importPreview
-                      .filter(r => 
-                        !importSearch || 
-                        r.original_name?.toLowerCase().includes(importSearch.toLowerCase()) || 
-                        r.original_email?.toLowerCase().includes(importSearch.toLowerCase()) ||
-                        r.cc?.toLowerCase().includes(importSearch.toLowerCase()) ||
-                        r.phone?.toLowerCase().includes(importSearch.toLowerCase()) ||
-                        r.group_of?.toLowerCase().includes(importSearch.toLowerCase())
-                      )
-                      .map((record, idx) => {
+                    {filteredImportPreview.map((record, idx) => {
                         let rowStyle = { borderBottom: '1px solid rgba(255,255,255,0.05)', transition: 'background 0.2s' };
                         if (record.status === 'duplicate') rowStyle.background = 'rgba(248, 113, 113, 0.05)';
                         if (record.status === 'missing_name') rowStyle.background = 'rgba(251, 191, 36, 0.05)';
@@ -598,8 +805,8 @@ export default function CustomerRegistry({ settings, onStatus, isActive }) {
             )}
 
             <div className="modal-actions">
-              <button className="secondary-btn" onClick={() => setImportPreview(null)}>Cancel</button>
-              <button className="primary-btn" style={{ width: 'auto' }} onClick={executeImport}>
+              <button type="button" className="secondary-btn" onClick={() => { setImportPreview(null); setImportSearch(''); }}>Cancel</button>
+              <button type="button" className="primary-btn" style={{ width: 'auto' }} onClick={executeImport}>
                 Import Selected Records
               </button>
             </div>

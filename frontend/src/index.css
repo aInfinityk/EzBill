@@ -174,10 +174,17 @@ body::before {
   justify-content: center;
   cursor: pointer;
   border: 1px solid var(--glass-border);
-  color: white;
-  font-size: 0.75rem;
+  padding: 0;
+  line-height: 1;
+  color: #09050d;
+  font-weight: 700;
+  font-size: 0.78rem;
   transition: all 0.3s ease;
   box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+[data-theme="light"] .collapse-toggle {
+  color: #ffffff;
 }
 
 .collapse-toggle:hover {
@@ -500,6 +507,187 @@ select option {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ac-section-header {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 6px 14px 4px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--glass-border);
+  user-select: none;
+}
+
+.ac-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.16);
+  color: var(--primary);
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .ac-section-header {
+  background: rgba(13, 10, 16, 0.04);
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .ac-badge {
+  background: rgba(138, 33, 201, 0.12);
+  color: var(--primary);
+}
+
+/* ============================================
+   GHOST SUGGESTION PILLS (Gmail-style)
+   ============================================ */
+.ghost-suggestions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.ghost-suggestions-label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  opacity: 0.72;
+  margin-right: 0.1rem;
+  user-select: none;
+}
+
+.ghost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-family: inherit;
+  line-height: 1.3;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(235, 223, 236, 0.24);
+  color: rgba(209, 193, 213, 0.72);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  max-width: 100%;
+}
+
+.ghost-pill:hover {
+  background: rgba(139, 92, 246, 0.16);
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--text-light);
+}
+
+.ghost-pill-all {
+  border-color: rgba(228, 181, 255, 0.36);
+  color: rgba(228, 181, 255, 0.85);
+  font-weight: 600;
+}
+
+.ghost-pill-tag {
+  font-size: 0.64rem;
+  opacity: 0.68;
+  padding-left: 2px;
+}
+
+.ghost-pill-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(235, 223, 236, 0.24);
+  overflow: hidden;
+  transition: all 0.15s ease;
+  max-width: 100%;
+}
+
+.ghost-pill-group:hover {
+  border-style: solid;
+  border-color: var(--primary);
+  background: rgba(139, 92, 246, 0.1);
+}
+
+.ghost-pill-main,
+.ghost-pill-cc {
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: rgba(209, 193, 213, 0.72);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ghost-pill-main {
+  padding: 3px 8px 3px 10px;
+}
+
+.ghost-pill-main:hover {
+  color: var(--text-light);
+}
+
+.ghost-pill-cc {
+  padding: 3px 8px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  border-left: 1px dashed rgba(235, 223, 236, 0.2);
+  color: rgba(228, 181, 255, 0.75);
+}
+
+.ghost-pill-cc:hover {
+  background: rgba(139, 92, 246, 0.22);
+  color: var(--text-light);
+}
+
+[data-theme="light"] .ghost-suggestions-label {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+[data-theme="light"] .ghost-pill,
+[data-theme="light"] .ghost-pill-group {
+  background: rgba(13, 10, 16, 0.035);
+  border-color: rgba(72, 61, 82, 0.34);
+  color: rgba(13, 10, 16, 0.7);
+}
+
+[data-theme="light"] .ghost-pill-main {
+  color: rgba(13, 10, 16, 0.7);
+}
+
+[data-theme="light"] .ghost-pill-cc {
+  border-left-color: rgba(72, 61, 82, 0.25);
+  color: var(--primary);
+}
+
+[data-theme="light"] .ghost-pill:hover,
+[data-theme="light"] .ghost-pill-group:hover {
+  background: rgba(138, 33, 201, 0.1);
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--text-light);
+}
+
+[data-theme="light"] .ghost-pill-main:hover,
+[data-theme="light"] .ghost-pill-cc:hover {
+  color: var(--text-light);
+}
+
+[data-theme="light"] .ghost-pill-all {
+  border-color: rgba(138, 33, 201, 0.42);
+  color: var(--primary);
 }
 
 /* ============================================
@@ -1193,22 +1381,6 @@ select option {
   cursor: pointer;
 }
 
-.dm-backup-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.25rem;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  transition: all 0.2s ease;
-}
-
-.dm-backup-card:hover {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(139, 92, 246, 0.15);
-}
-
 /* ============================================
    INLINE EDIT (Registry)
    ============================================ */
@@ -1218,7 +1390,7 @@ select option {
 }
 
 .inline-edit-input {
-  background: rgba(0, 0, 0, 0.3) !important;
+  background: var(--input-bg) !important;
   border: 1px solid rgba(139, 92, 246, 0.3) !important;
   border-radius: 4px !important;
   padding: 0.3rem 0.5rem !important;
@@ -1314,6 +1486,16 @@ select option {
 
 .switch:focus {
   box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.3);
+}
+
+[data-theme="light"] .switch {
+  background: rgba(0, 0, 0, 0.12);
+  border-color: rgba(0, 0, 0, 0.18);
+}
+
+[data-theme="light"] .switch:checked {
+  background: var(--primary);
+  border-color: var(--primary);
 }
 
 /* ============================================

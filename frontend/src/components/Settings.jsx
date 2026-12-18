@@ -1,35 +1,68 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const API_BASE = '/api';
 
 export default function Settings({ settings, onStatus, onRefresh }) {
   // We keep a local draft of settings for editing
   const [draft, setDraft] = useState(null);
-  const [activeSubTab, setActiveSubTab] = useState('profiles'); // profiles, repository, preferences
+  const [activeSubTab, setActiveSubTab] = useState('profiles'); // profiles, repository, preferences, data
+  const [saving, setSaving] = useState(false);
+  const [newlyAddedId, setNewlyAddedId] = useState(null);
+  const isDirtyRef = useRef(false);
 
-  // Sync draft with settings from props whenever settings are refreshed or loaded
+  const updateDraft = (updater) => {
+    isDirtyRef.current = true;
+    setDraft(updater);
+  };
+
+  // Sync draft with settings from props; preserve unsaved Settings edits if only Document Studio keys patched
   useEffect(() => {
-    if (settings) {
+    if (!settings) return;
+    if (!isDirtyRef.current) {
       setDraft(JSON.parse(JSON.stringify(settings)));
+    } else {
+      setDraft(prev => prev ? ({
+        ...prev,
+        studio_output_path: settings.studio_output_path,
+        studio_enable_rename: settings.studio_enable_rename,
+        studio_enable_highlight: settings.studio_enable_highlight,
+        studio_highlight_color: settings.studio_highlight_color,
+      }) : JSON.parse(JSON.stringify(settings)));
     }
   }, [settings]);
 
   const handleSave = async () => {
+    if (!draft || saving) return;
+    setSaving(true);
     try {
       onStatus('Synchronizing system configuration...', 'loading');
+      const stripInternalFlags = (item) => {
+        const copy = { ...item };
+        delete copy._isNew;
+        return copy;
+      };
+      const cleanedDraft = {
+        ...draft,
+        senders: (draft.senders || []).map(stripInternalFlags),
+        master_bill_types: (draft.master_bill_types || []).map(stripInternalFlags),
+      };
       const res = await fetch(`${API_BASE}/settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft)
+        body: JSON.stringify(cleanedDraft)
       });
-      const data = await res.json();
-      if(data.status === 'success') {
-        onStatus('System configuration applied successfully.', 'success');
-        onRefresh(); // Trigger global refresh in App.jsx
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'success') {
+        throw new Error(data.detail || 'Failed to apply configuration.');
       }
+      onStatus('System configuration applied successfully.', 'success');
+      isDirtyRef.current = false;
+      onRefresh(); // Trigger global refresh in App.jsx
     } catch(err) {
       onStatus(err.message || 'Failed to apply configuration.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -49,75 +82,108 @@ export default function Settings({ settings, onStatus, onRefresh }) {
     }
   };
 
-  // Draft update helpers
+  // Immutable draft update helpers
   const updateMasterTemplate = (index, field, value) => {
-    const newDraft = { ...draft };
-    newDraft.master_bill_types[index][field] = value;
-    setDraft(newDraft);
+    updateDraft(prev => ({
+      ...prev,
+      master_bill_types: prev.master_bill_types.map((tpl, i) =>
+        i === index ? { ...tpl, [field]: value } : tpl
+      )
+    }));
   };
 
   const addMasterTemplate = () => {
-    const newDraft = { ...draft };
     const id = "template_" + Date.now();
-    // Place at the top
-    newDraft.master_bill_types.unshift({ 
-      id, 
-      name: 'New Service Profile', 
-      subject: 'Invoicing - {company}', 
-      body: 'Dear {name},',
-      _isNew: true // Flag for focus
-    });
-    setDraft(newDraft);
+    setNewlyAddedId(id);
+    updateDraft(prev => ({
+      ...prev,
+      master_bill_types: [
+        {
+          id,
+          name: 'New Service Profile',
+          subject: 'Invoicing - {company}',
+          body: 'Dear {name},'
+        },
+        ...prev.master_bill_types
+      ]
+    }));
   };
 
   const removeMasterTemplate = (index) => {
     if (window.confirm("Are you sure you want to permanently remove this template? This action cannot be undone.")) {
-      const newDraft = { ...draft };
-      newDraft.master_bill_types.splice(index, 1);
-      setDraft(newDraft);
+      updateDraft(prev => {
+        const removedId = prev.master_bill_types[index]?.id;
+        return {
+          ...prev,
+          master_bill_types: prev.master_bill_types.filter((_, i) => i !== index),
+          senders: removedId
+            ? prev.senders.map(s => ({
+                ...s,
+                assigned_template_ids: (s.assigned_template_ids || []).filter(id => id !== removedId)
+              }))
+            : prev.senders
+        };
+      });
     }
   };
 
   const updateSender = (index, field, value) => {
-    const newDraft = { ...draft };
-    newDraft.senders[index][field] = value;
-    setDraft(newDraft);
+    updateDraft(prev => ({
+      ...prev,
+      senders: prev.senders.map((s, i) =>
+        i === index ? { ...s, [field]: value } : s
+      )
+    }));
   };
 
   const addSender = () => {
-    const newDraft = { ...draft };
-    newDraft.senders.unshift({ 
-      id: "sender_" + Date.now(), 
-      email: '', 
-      app_password: '', 
-      company_name: '', 
-      assigned_template_ids: [],
-      _isNew: true // Flag for focus
-    });
-    setDraft(newDraft);
+    const id = "sender_" + Date.now();
+    setNewlyAddedId(id);
+    updateDraft(prev => ({
+      ...prev,
+      senders: [
+        {
+          id,
+          email: '',
+          app_password: '',
+          company_name: '',
+          assigned_template_ids: []
+        },
+        ...prev.senders
+      ]
+    }));
   };
 
   const removeSender = (index) => {
     if (window.confirm("Are you sure you want to delete this sender profile? This will also remove its associated dispatch settings.")) {
-      const newDraft = { ...draft };
-      newDraft.senders.splice(index, 1);
-      setDraft(newDraft);
+      updateDraft(prev => ({
+        ...prev,
+        senders: prev.senders.filter((_, i) => i !== index)
+      }));
     }
   };
 
   const assignTemplate = (senderIndex, templateId) => {
-    const newDraft = { ...draft };
-    if (!newDraft.senders[senderIndex].assigned_template_ids.includes(templateId)) {
-        newDraft.senders[senderIndex].assigned_template_ids.push(templateId);
-    }
-    setDraft(newDraft);
+    updateDraft(prev => ({
+      ...prev,
+      senders: prev.senders.map((s, i) => {
+        if (i !== senderIndex) return s;
+        const ids = s.assigned_template_ids || [];
+        if (ids.includes(templateId)) return s;
+        return { ...s, assigned_template_ids: [...ids, templateId] };
+      })
+    }));
   };
 
   const unassignTemplate = (senderIndex, templateId) => {
-    const newDraft = { ...draft };
-    newDraft.senders[senderIndex].assigned_template_ids = 
-        newDraft.senders[senderIndex].assigned_template_ids.filter(id => id !== templateId);
-    setDraft(newDraft);
+    updateDraft(prev => ({
+      ...prev,
+      senders: prev.senders.map((s, i) =>
+        i === senderIndex
+          ? { ...s, assigned_template_ids: (s.assigned_template_ids || []).filter(id => id !== templateId) }
+          : s
+      )
+    }));
   };
 
   if (!draft) return <div className="animate-fade-in text-muted">Retrieving system states...</div>;
@@ -132,8 +198,8 @@ export default function Settings({ settings, onStatus, onRefresh }) {
       <div className="settings-layout">
         <nav className="settings-nav">
           <div className="sticky-actions">
-            <button className="primary-btn pulse" onClick={handleSave} style={{ width: '100%' }}>
-              Apply Changes
+            <button type="button" className="primary-btn pulse" onClick={handleSave} disabled={saving} style={{ width: '100%' }}>
+              {saving ? 'Applying...' : 'Apply Changes'}
             </button>
           </div>
 
@@ -188,10 +254,10 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                             <label>Display Name</label>
                             <input 
                               type="text" 
-                              autoFocus={sender._isNew} 
-                              value={sender.company_name} 
+                              autoFocus={newlyAddedId === sender.id} 
+                              value={sender.company_name || ''} 
                               onChange={(e) => updateSender(sIdx, 'company_name', e.target.value)} 
-                              onFocus={() => { if(sender._isNew) delete sender._isNew }}
+                              onFocus={() => { if (newlyAddedId === sender.id) setNewlyAddedId(null); }}
                             />
                         </div>
                         <div className="form-group">
@@ -268,11 +334,11 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                               <label style={{ fontSize: '0.7rem' }}>Package Identifier</label>
                               <input 
                                 type="text" 
-                                autoFocus={template._isNew}
+                                autoFocus={newlyAddedId === template.id}
                                 style={{ padding: '0.4rem' }} 
-                                value={template.name} 
+                                value={template.name || ''} 
                                 onChange={(e) => updateMasterTemplate(idx, 'name', e.target.value)} 
-                                onFocus={() => { if(template._isNew) delete template._isNew }}
+                                onFocus={() => { if (newlyAddedId === template.id) setNewlyAddedId(null); }}
                               />
                           </div>
                           <div className="form-group">
@@ -328,8 +394,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                     checked={draft.auto_start || false} 
                     onChange={async (e) => {
                       const enabled = e.target.checked;
-                      const newDraft = {...draft, auto_start: enabled};
-                      setDraft(newDraft);
+                      updateDraft(prev => ({ ...prev, auto_start: enabled }));
                       
                       let registrySuccess = false;
                       if (window.pywebview && window.pywebview.api) {
@@ -358,7 +423,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               <div className="form-group">
                 <label>Default Output Directory (PDF Processing)</label>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <input type="text" value={draft.save_path || ''} onChange={(e) => setDraft({...draft, save_path: e.target.value})} placeholder="C:\\Users\\Documents\\DispatchOutput" />
+                    <input type="text" value={draft.save_path || ''} onChange={(e) => updateDraft(prev => ({ ...prev, save_path: e.target.value }))} placeholder="C:\\Users\\Documents\\DispatchOutput" />
                     <button 
                       type="button" 
                       className="secondary-btn" 
@@ -366,7 +431,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                       onClick={async () => {
                         if (window.pywebview && window.pywebview.api) {
                           const folder = await window.pywebview.api.pick_folder();
-                          if (folder) setDraft({...draft, save_path: folder});
+                          if (folder) updateDraft(prev => ({ ...prev, save_path: folder }));
                         } else {
                           onStatus("Native folder picker is only available in the Desktop App.", "info");
                         }
@@ -379,7 +444,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
 
               <div className="form-group">
                 <label>Primary Business Identity</label>
-                <input type="text" value={draft.company_name || ''} onChange={(e) => setDraft({...draft, company_name: e.target.value})} />
+                <input type="text" value={draft.company_name || ''} onChange={(e) => updateDraft(prev => ({ ...prev, company_name: e.target.value }))} />
               </div>
 
               <div style={{ marginTop: '2rem', borderTop: '1px solid var(--glass-border)', paddingTop: '1.5rem' }}>
@@ -394,7 +459,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                     <input 
                       type="checkbox" 
                       checked={draft.prompt_save_unknown_clients !== false}
-                      onChange={(e) => setDraft({...draft, prompt_save_unknown_clients: e.target.checked})}
+                      onChange={(e) => updateDraft(prev => ({ ...prev, prompt_save_unknown_clients: e.target.checked }))}
                     />
                     <span className="toggle-slider"></span>
                   </label>
@@ -414,7 +479,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                       <button
                         key={opt.val}
                         type="button"
-                        onClick={() => setDraft({...draft, backup_interval_minutes: opt.val})}
+                        onClick={() => updateDraft(prev => ({ ...prev, backup_interval_minutes: opt.val }))}
                         style={{
                           padding: '0.3rem 0.75rem',
                           borderRadius: '16px',
@@ -438,7 +503,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                       step="1" 
                       style={{ width: '80px' }} 
                       value={draft.backup_interval_minutes ?? 60} 
-                      onChange={(e) => setDraft({...draft, backup_interval_minutes: parseInt(e.target.value) || 0})} 
+                      onChange={(e) => updateDraft(prev => ({ ...prev, backup_interval_minutes: Math.max(0, parseInt(e.target.value, 10) || 0) }))} 
                     />
                     <span className="text-muted" style={{ fontSize: '0.8rem' }}>minutes</span>
                   </div>
@@ -449,7 +514,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
 
           {/* --- DATA MANAGEMENT TAB --- */}
           {activeSubTab === 'data' && (
-            <DataManagementPanel onStatus={onStatus} onRefresh={onRefresh} />
+            <DataManagementPanel onStatus={onStatus} onRefresh={() => { isDirtyRef.current = false; onRefresh(); }} />
           )}
 
         </section>
@@ -472,6 +537,7 @@ function DataManagementPanel({ onStatus, onRefresh }) {
   const [confirmRevert, setConfirmRevert] = useState(null);
   const [reverting, setReverting] = useState(false);
   const [lastExportPath, setLastExportPath] = useState('');
+  const importInputRef = useRef(null);
 
   useEffect(() => {
     fetchBackups();
@@ -480,8 +546,9 @@ function DataManagementPanel({ onStatus, onRefresh }) {
   const fetchBackups = async () => {
     try {
       const res = await fetch(`${API_BASE}/database/backups`);
+      if (!res.ok) return;
       const data = await res.json();
-      setBackups(data);
+      setBackups(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to fetch backups:", err);
     }
@@ -489,7 +556,7 @@ function DataManagementPanel({ onStatus, onRefresh }) {
 
   // --- EXPORT ---
   const handleExport = async () => {
-    const selected = Object.entries(exportTables).filter(([_, v]) => v).map(([k]) => k);
+    const selected = Object.entries(exportTables).filter(([, v]) => v).map(([k]) => k);
     if (selected.length === 0) {
       onStatus('Please select at least one data category to export.', 'error');
       return;
@@ -515,13 +582,18 @@ function DataManagementPanel({ onStatus, onRefresh }) {
 
   const handleOpenFolder = async (path) => {
     try {
-      await fetch(`${API_BASE}/open-folder`, {
+      const res = await fetch(`${API_BASE}/open-folder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path })
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        onStatus(data.detail || 'Failed to open directory.', 'error');
+      }
     } catch (err) {
       console.error("Failed to open directory", err);
+      onStatus('Failed to open directory.', 'error');
     }
   };
 
@@ -553,6 +625,7 @@ function DataManagementPanel({ onStatus, onRefresh }) {
         .join(', ');
       onStatus(`Import successful! ${tablesSummary}`, 'success');
       setImportFile(null);
+      if (importInputRef.current) importInputRef.current.value = '';
       onRefresh();
       fetchBackups();
     } catch (err) {
@@ -641,6 +714,7 @@ function DataManagementPanel({ onStatus, onRefresh }) {
         {/* File Picker */}
         <div className="dm-file-picker" style={{ marginBottom: '1rem' }}>
           <input
+            ref={importInputRef}
             type="file"
             accept=".json"
             id="import-file-input"

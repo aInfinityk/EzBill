@@ -12,34 +12,111 @@ const HIGHLIGHT_PRESETS = [
   { name: 'Lavender',hex: '#D8B5FF' },
 ];
 
-export default function PDFSplitter({ settings, onStatus }) {
+export default function PDFSplitter({ settings, onStatus, onPatchSettings }) {
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [savedPathUI, setSavedPathUI] = useState('');
   const [fileCount, setFileCount] = useState(0);
   const fileInputRef = useRef(null);
+  const colorSaveTimerRef = useRef(null);
 
-  // Tool toggles
-  const [enableRename, setEnableRename] = useState(true);
-  const [enableHighlight, setEnableHighlight] = useState(false);
-  const [highlightColor, setHighlightColor] = useState('#FFFF99');
+  // Tool toggles (hydrated from backend settings with localStorage fallback)
+  const [enableRename, setEnableRename] = useState(() => {
+    if (typeof settings?.studio_enable_rename === 'boolean') return settings.studio_enable_rename;
+    const cached = localStorage.getItem('studio_enable_rename');
+    return cached !== null ? cached === 'true' : true;
+  });
+  const [enableHighlight, setEnableHighlight] = useState(() => {
+    if (typeof settings?.studio_enable_highlight === 'boolean') return settings.studio_enable_highlight;
+    const cached = localStorage.getItem('studio_enable_highlight');
+    return cached !== null ? cached === 'true' : false;
+  });
+  const [highlightColor, setHighlightColor] = useState(() => {
+    return settings?.studio_highlight_color || localStorage.getItem('studio_highlight_color') || '#FFFF99';
+  });
 
   // Output path
   const [outputPath, setOutputPath] = useState('');
   const [editingPath, setEditingPath] = useState(false);
   const [pathDraft, setPathDraft] = useState('');
+  const editingPathRef = useRef(false);
+  editingPathRef.current = editingPath;
 
-  // Sync saved output path from global settings prop instantly
+  const persistStudioSettings = (updates) => {
+    if ('studio_enable_rename' in updates) {
+      localStorage.setItem('studio_enable_rename', String(updates.studio_enable_rename));
+    }
+    if ('studio_enable_highlight' in updates) {
+      localStorage.setItem('studio_enable_highlight', String(updates.studio_enable_highlight));
+    }
+    if ('studio_highlight_color' in updates) {
+      localStorage.setItem('studio_highlight_color', updates.studio_highlight_color);
+    }
+    if (onPatchSettings) {
+      onPatchSettings(updates);
+    } else {
+      fetch(`${API_BASE}/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      }).catch(err => console.error("Failed to save Document Studio settings", err));
+    }
+  };
+
+  // Sync saved Document Studio preferences from global settings prop
   useEffect(() => {
-    if (settings) {
-      const savedPath = settings.studio_output_path || settings.save_path || '';
-      setOutputPath(savedPath);
+    if (!settings) return;
+    if (typeof settings.studio_enable_rename === 'boolean') {
+      setEnableRename(settings.studio_enable_rename);
+      localStorage.setItem('studio_enable_rename', String(settings.studio_enable_rename));
+    }
+    if (typeof settings.studio_enable_highlight === 'boolean') {
+      setEnableHighlight(settings.studio_enable_highlight);
+      localStorage.setItem('studio_enable_highlight', String(settings.studio_enable_highlight));
+    }
+    if (settings.studio_highlight_color) {
+      setHighlightColor(settings.studio_highlight_color);
+      localStorage.setItem('studio_highlight_color', settings.studio_highlight_color);
+    }
+    const savedPath = settings.studio_output_path || settings.save_path || '';
+    setOutputPath(savedPath);
+    if (!editingPathRef.current) {
       setPathDraft(savedPath);
     }
   }, [settings]);
 
+  useEffect(() => {
+    return () => {
+      if (colorSaveTimerRef.current) clearTimeout(colorSaveTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleRename = (checked) => {
+    setEnableRename(checked);
+    persistStudioSettings({ studio_enable_rename: checked });
+  };
+
+  const handleToggleHighlight = (checked) => {
+    setEnableHighlight(checked);
+    persistStudioSettings({ studio_enable_highlight: checked });
+  };
+
+  const handleSelectHighlightColor = (hex, debounce = false) => {
+    setHighlightColor(hex);
+    if (colorSaveTimerRef.current) clearTimeout(colorSaveTimerRef.current);
+    if (debounce) {
+      colorSaveTimerRef.current = setTimeout(() => {
+        persistStudioSettings({ studio_highlight_color: hex });
+      }, 250);
+    } else {
+      persistStudioSettings({ studio_highlight_color: hex });
+    }
+  };
+
   const addFiles = (newFiles) => {
-    const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
+    const pdfs = Array.from(newFiles).filter(
+      f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
     if (pdfs.length > 0) {
       setFiles(prev => [...prev, ...pdfs]);
       setSavedPathUI('');
@@ -56,6 +133,7 @@ export default function PDFSplitter({ settings, onStatus }) {
 
   const handleFileChange = (e) => {
     if (e.target.files) addFiles(e.target.files);
+    e.target.value = '';
   };
 
   const removeFile = (idx) => setFiles(files.filter((_, i) => i !== idx));
@@ -103,29 +181,43 @@ export default function PDFSplitter({ settings, onStatus }) {
 
   const handleOpenFolder = async () => {
     try {
-      await fetch(`${API_BASE}/open-folder`, {
+      const res = await fetch(`${API_BASE}/open-folder`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: savedPathUI })
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        onStatus(data.detail || 'Could not open output folder.', 'error');
+      }
     } catch (err) {
       console.error("Failed to open directory", err);
+      onStatus('Could not open output folder.', 'error');
     }
   };
 
   const saveOutputPath = async (newPath) => {
-    setOutputPath(newPath);
+    const trimmed = (newPath || '').trim();
+    setOutputPath(trimmed);
+    setPathDraft(trimmed);
     setEditingPath(false);
+    persistStudioSettings({ studio_output_path: trimmed });
+  };
+
+  const handleBrowseFolder = async () => {
     try {
-      const settings = await fetch(`${API_BASE}/settings`).then(r => r.json());
-      settings.studio_output_path = newPath;
-      await fetch(`${API_BASE}/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
-      });
+      if (window.pywebview && window.pywebview.api) {
+        const picked = await window.pywebview.api.pick_folder();
+        if (picked) {
+          saveOutputPath(picked);
+        }
+      } else {
+        setEditingPath(true);
+        setPathDraft(outputPath);
+      }
     } catch (err) {
-      console.error("Failed to save output path", err);
+      console.error("Folder picker failed", err);
+      onStatus('Could not open folder picker.', 'error');
     }
   };
 
@@ -158,7 +250,7 @@ export default function PDFSplitter({ settings, onStatus }) {
           {files.map((file, i) => (
             <div key={i} className="file-item">
               <span className="file-info">📄 {file.name}</span>
-              <button className="icon-btn" onClick={(e) => { e.stopPropagation(); removeFile(i); }}>❌</button>
+              <button type="button" className="icon-btn" aria-label={`Remove ${file.name}`} title="Remove file" onClick={(e) => { e.stopPropagation(); removeFile(i); }}>❌</button>
             </div>
           ))}
         </div>
@@ -181,11 +273,11 @@ export default function PDFSplitter({ settings, onStatus }) {
               </div>
             </div>
             <label className="toggle-switch" style={{ position: 'relative', display: 'inline-block', width: '44px', height: '24px', flexShrink: 0 }}>
-              <input type="checkbox" checked={enableRename} onChange={e => setEnableRename(e.target.checked)} style={{ opacity: 0, width: 0, height: 0 }} />
+              <input type="checkbox" checked={enableRename} onChange={e => handleToggleRename(e.target.checked)} style={{ opacity: 0, width: 0, height: 0 }} />
               <span style={{
                 position: 'absolute', cursor: 'pointer', top: 0, left: 0, right: 0, bottom: 0,
-                background: enableRename ? 'var(--primary)' : 'rgba(255,255,255,0.15)',
-                borderRadius: '24px', transition: 'all 0.3s ease',
+                background: enableRename ? 'var(--primary)' : 'var(--toggle-off-bg, rgba(148, 163, 184, 0.35))',
+                borderRadius: '24px', transition: 'all 0.25s ease',
               }}>
                 <span style={{
                   position: 'absolute', content: '""', height: '18px', width: '18px',
@@ -208,11 +300,11 @@ export default function PDFSplitter({ settings, onStatus }) {
                 </div>
               </div>
               <label className="toggle-switch" style={{ position: 'relative', display: 'inline-block', width: '44px', height: '24px', flexShrink: 0 }}>
-                <input type="checkbox" checked={enableHighlight} onChange={e => setEnableHighlight(e.target.checked)} style={{ opacity: 0, width: 0, height: 0 }} />
+                <input type="checkbox" checked={enableHighlight} onChange={e => handleToggleHighlight(e.target.checked)} style={{ opacity: 0, width: 0, height: 0 }} />
                 <span style={{
                   position: 'absolute', cursor: 'pointer', top: 0, left: 0, right: 0, bottom: 0,
-                  background: enableHighlight ? '#FACC15' : 'rgba(255,255,255,0.15)',
-                  borderRadius: '24px', transition: 'all 0.3s ease',
+                  background: enableHighlight ? '#FACC15' : 'var(--toggle-off-bg, rgba(148, 163, 184, 0.35))',
+                  borderRadius: '24px', transition: 'all 0.25s ease',
                 }}>
                   <span style={{
                     position: 'absolute', height: '18px', width: '18px',
@@ -232,12 +324,14 @@ export default function PDFSplitter({ settings, onStatus }) {
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     {HIGHLIGHT_PRESETS.map(preset => (
                       <button
+                        type="button"
                         key={preset.hex}
                         title={preset.name}
-                        onClick={() => setHighlightColor(preset.hex)}
+                        aria-label={`Highlight color ${preset.name}`}
+                        onClick={() => handleSelectHighlightColor(preset.hex, false)}
                         style={{
                           width: '28px', height: '28px', borderRadius: '50%',
-                          background: preset.hex, border: highlightColor === preset.hex ? '3px solid var(--text-light)' : '2px solid rgba(255,255,255,0.15)',
+                          background: preset.hex, border: highlightColor === preset.hex ? '3px solid var(--text-light)' : '2px solid var(--glass-border)',
                           cursor: 'pointer', transition: 'all 0.2s ease',
                           transform: highlightColor === preset.hex ? 'scale(1.15)' : 'scale(1)',
                           boxShadow: highlightColor === preset.hex ? `0 0 10px ${preset.hex}80` : 'none',
@@ -249,7 +343,7 @@ export default function PDFSplitter({ settings, onStatus }) {
                       <input
                         type="color"
                         value={highlightColor}
-                        onChange={e => setHighlightColor(e.target.value)}
+                        onChange={e => handleSelectHighlightColor(e.target.value, true)}
                         style={{
                           width: '28px', height: '28px', border: 'none', borderRadius: '50%',
                           cursor: 'pointer', padding: 0, background: 'transparent',
@@ -294,7 +388,7 @@ export default function PDFSplitter({ settings, onStatus }) {
               }}
               autoFocus
               placeholder="e.g. C:\Users\Downloads\Bills"
-              style={{ flex: 1, padding: '0.3rem 0.5rem', fontSize: '0.78rem', background: 'rgba(255,255,255,0.08)', border: '1px solid var(--primary)', borderRadius: '6px', color: 'var(--text-light)' }}
+              style={{ flex: 1, padding: '0.3rem 0.5rem', fontSize: '0.78rem', background: 'var(--input-bg)', border: '1px solid var(--primary)', borderRadius: '6px', color: 'var(--text-light)' }}
             />
           ) : (
             <span
@@ -311,14 +405,28 @@ export default function PDFSplitter({ settings, onStatus }) {
             <button className="icon-btn" onClick={() => { setEditingPath(false); setPathDraft(outputPath); }} title="Cancel" style={{ fontSize: '0.85rem' }}>❌</button>
           </div>
         ) : (
-          <button
-            className="icon-btn"
-            onClick={() => { setEditingPath(true); setPathDraft(outputPath); }}
-            title="Change output folder"
-            style={{ fontSize: '0.78rem', padding: '0.25rem 0.5rem', background: 'rgba(255,255,255,0.06)', borderRadius: '6px', color: 'var(--text-muted)' }}
-          >
-            Change
-          </button>
+          <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
+            {window.pywebview && window.pywebview.api && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={handleBrowseFolder}
+                title="Browse folder"
+                style={{ fontSize: '0.78rem', padding: '0.25rem 0.55rem', background: 'var(--input-bg)', border: '1px solid var(--glass-border)', borderRadius: '6px', color: 'var(--text-light)' }}
+              >
+                Browse
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => { setEditingPath(true); setPathDraft(outputPath); }}
+              title="Edit output folder path"
+              style={{ fontSize: '0.78rem', padding: '0.25rem 0.55rem', background: 'var(--input-bg)', border: '1px solid var(--glass-border)', borderRadius: '6px', color: 'var(--text-muted)' }}
+            >
+              Change
+            </button>
+          </div>
         )}
       </div>
 
@@ -338,7 +446,7 @@ export default function PDFSplitter({ settings, onStatus }) {
       )}
 
       {/* Process Button */}
-      <button className="primary-btn pulse" onClick={processDocuments} disabled={files.length === 0 || loading}>
+      <button type="button" className="primary-btn" onClick={processDocuments} disabled={files.length === 0 || loading}>
         {loading ? '⏳ Processing...' : '🚀 Process Documents'}
       </button>
     </div>
