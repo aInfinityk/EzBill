@@ -1,10 +1,10 @@
 @echo off
-title Stop Dispatch Center
+title Stop EzBill
 echo =======================================
-echo     Stopping Dispatch Center 
+echo     Stopping EzBill
 echo =======================================
 echo.
-echo Searching for Dispatch Center Server running on port 8000...
+echo Searching for EzBill Server running on port 8000...
 
 for /f "tokens=5" %%a in ('netstat -aon ^| find ":8000" ^| find "LISTENING"') do (
     echo Terminating Process ID: %%a
@@ -14,7 +14,7 @@ for /f "tokens=5" %%a in ('netstat -aon ^| find ":8000" ^| find "LISTENING"') do
     goto :end
 )
 
-echo No active Dispatch Center Server found! It might already be stopped!
+echo No active EzBill Server found! It might already be stopped!
 
 :end
 echo.

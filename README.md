@@ -1,6 +1,6 @@
 # EzBill — Tally Bill Dispatch Automation
 
-> **Tally Bill Dispatch EzBill v4.0** — Optimized for high-volume accounting workflows.
+> **EzBill v4.0** — Optimized for high-volume accounting workflows.
 
 EzBill is a professional desktop application that automates the dispatch of Tally-generated invoices via email. It features PDF splitting, smart renaming, SMTP pool management, customer registry, and a modern glassmorphism UI.
 
@@ -12,7 +12,7 @@ EzBill is a professional desktop application that automates the dispatch of Tall
 - **CSV & PDF-Text Ledger Parsing**: Import contacts/ledgers via CSV or extract customer names directly from Tally-exported PDF invoices
 - **PDF Batch Splitter**: Split combined Tally PDFs into individual client files automatically
 - **SMTP Dispatch Core**: High-performance email delivery with connection pooling, health-checks, and auto-recycling
-- **Smart PDF Naming**: Auto-name split PDFs as `Group_BuyerName - InvoiceNo.pdf`
+- **Smart PDF Naming**: Auto-name split PDFs as `BuyerName - InvoiceNo.pdf`
 - **Multi-Sender Support**: Manage multiple company profiles and SMTP configurations
 - **Template Engine**: Dynamic email subject/body with `{name}` and `{company}` placeholders
 
@@ -74,7 +74,7 @@ EzBill is a professional desktop application that automates the dispatch of Tall
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/aInfinityk/EzBill.git
    cd EzBill
    ```
 
@@ -258,7 +258,7 @@ Special thanks to the open-source community for:
 
 ---
 
-*Last updated: August 2025*
+*Last updated: December 2026*
 
 ---
 

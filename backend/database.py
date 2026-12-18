@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 """
-database.py — SQLite Database Manager for EzBill V3.0 "Forge"
+database.py — SQLite Database Manager for EzBill v4.0
 
 Replaces JSON flat-file storage (registry.json, settings.json) with 
 Python's built-in sqlite3 module. Zero new dependencies.

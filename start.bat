@@ -1,6 +1,6 @@
 @echo off
 echo =======================================
-echo     Starting Dispatch Center 
+echo     Starting EzBill
 echo =======================================
 
 echo Checking Python virtual environment...

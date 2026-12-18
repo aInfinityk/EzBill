@@ -6,9 +6,9 @@ AppId={{D37E601C-508F-4D2A-9497-28B027B94EF1}
 AppName=EzBill
 AppVersion=4.0
 AppPublisher=EzBill
-AppPublisherURL=https://commandcenter.app
-AppSupportURL=https://commandcenter.app
-AppUpdatesURL=https://commandcenter.app
+AppPublisherURL=https://github.com/aInfinityk/EzBill
+AppSupportURL=https://github.com/aInfinityk/EzBill
+AppUpdatesURL=https://github.com/aInfinityk/EzBill
 DefaultDirName={autopf}\EzBill
 DisableProgramGroupPage=yes
 ; Remove the following line to run in administrative install mode (install for all users.)
