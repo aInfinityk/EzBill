@@ -17,7 +17,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
     setDraft(updater);
   };
 
-  // Sync draft with settings from props; preserve unsaved Settings edits if only Document Studio keys patched
+  // Sync draft with settings from props; preserve unsaved Settings edits if Studio or Wishes keys patched externally
   useEffect(() => {
     if (!settings) return;
     if (!isDirtyRef.current) {
@@ -31,6 +31,13 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               studio_enable_rename: settings.studio_enable_rename,
               studio_enable_highlight: settings.studio_enable_highlight,
               studio_highlight_color: settings.studio_highlight_color,
+              wishes_enabled: settings.wishes_enabled,
+              wishes_always_prompt_scheduled: settings.wishes_always_prompt_scheduled,
+              wishes_send_hour: settings.wishes_send_hour,
+              wishes_grace_days: settings.wishes_grace_days,
+              wishes_batch_delay_seconds: settings.wishes_batch_delay_seconds,
+              wishes_daily_cap: settings.wishes_daily_cap,
+              wishes_include_cc_default: settings.wishes_include_cc_default,
             }
           : JSON.parse(JSON.stringify(settings))
       );
@@ -509,12 +516,13 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                     checked={draft.auto_start || false}
                     onChange={async (e) => {
                       const enabled = e.target.checked;
+                      const minimized = draft.auto_start_minimized !== false;
                       updateDraft((prev) => ({ ...prev, auto_start: enabled }));
 
                       let registrySuccess = false;
                       if (window.pywebview && window.pywebview.api) {
                         try {
-                          registrySuccess = await window.pywebview.api.set_auto_start(enabled);
+                          registrySuccess = await window.pywebview.api.set_auto_start(enabled, minimized);
                         } catch (err) {
                           console.error('Registry error:', err);
                         }
@@ -531,6 +539,47 @@ export default function Settings({ settings, onStatus, onRefresh }) {
                         }
                       } else {
                         onStatus('ℹ️ Registry control is only active in the Desktop App.', 'info');
+                      }
+                    }}
+                  />
+                  <span className="toggle-slider" />
+                </label>
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <p style={{ fontWeight: 500, color: 'var(--text-light)', marginBottom: '0.25rem' }}>
+                    Start minimized to system tray
+                  </p>
+                  <p className="text-muted" style={{ fontSize: '0.8rem' }}>
+                    Launch silently in the background on Windows boot so scheduled wishes run without flashing a window.
+                  </p>
+                </div>
+                <label className="toggle-switch">
+                  <input
+                    type="checkbox"
+                    checked={draft.auto_start_minimized !== false}
+                    onChange={async (e) => {
+                      const minimized = e.target.checked;
+                      updateDraft((prev) => ({ ...prev, auto_start_minimized: minimized }));
+
+                      if (draft.auto_start && window.pywebview && window.pywebview.api) {
+                        try {
+                          const ok = await window.pywebview.api.set_auto_start(true, minimized);
+                          if (ok) {
+                            onStatus(
+                              minimized
+                                ? '🚀 Auto-start updated to launch minimized in system tray.'
+                                : '🖥️ Auto-start updated to open dashboard window on boot.',
+                              'success'
+                            );
+                          } else {
+                            onStatus('⚠️ Registry update failed. Try running as Administrator.', 'error');
+                          }
+                        } catch (err) {
+                          console.error('Registry error:', err);
+                          onStatus('⚠️ Registry update failed. Try running as Administrator.', 'error');
+                        }
                       }
                     }}
                   />
@@ -706,6 +755,10 @@ function DataManagementPanel({ onStatus, onRefresh }) {
     settings: true,
     clients: true,
     dispatch_history: true,
+    wish_templates: true,
+    wish_campaigns: true,
+    wish_milestone_rules: true,
+    wish_logs: true,
   });
   const [importStrategy, setImportStrategy] = useState('overwrite');
   const [importFile, setImportFile] = useState(null);
@@ -882,6 +935,10 @@ function DataManagementPanel({ onStatus, onRefresh }) {
             settings: 'Settings',
             clients: 'Client Registry',
             dispatch_history: 'Dispatch History',
+            wish_templates: 'Wish Templates',
+            wish_campaigns: 'Wish Campaigns',
+            wish_milestone_rules: 'Milestone Rules',
+            wish_logs: 'Wish Logs',
           }).map(([key, label]) => (
             <label key={key} className="dm-checkbox-label">
               <input

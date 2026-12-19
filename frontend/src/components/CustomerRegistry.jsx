@@ -20,7 +20,16 @@ export default function CustomerRegistry({ onStatus, isActive }) {
 
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const [newClient, setNewClient] = useState({ name: '', email: '', cc: '', phone: '', group_of: '' });
+  const [newClient, setNewClient] = useState({
+    name: '',
+    email: '',
+    cc: '',
+    phone: '',
+    group_of: '',
+    birthday: '',
+    anniversary: '',
+    wishes_opt_out: 0,
+  });
   const [busy, setBusy] = useState(false);
   const [editingClient, setEditingClient] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null); // null | { mode: 'single', client } | { mode: 'bulk', count }
@@ -139,7 +148,16 @@ export default function CustomerRegistry({ onStatus, isActive }) {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.status === 'success') {
         onStatus(`${newClient.name} added to registry.`, 'success');
-        setNewClient({ name: '', email: '', cc: '', phone: '', group_of: '' });
+        setNewClient({
+          name: '',
+          email: '',
+          cc: '',
+          phone: '',
+          group_of: '',
+          birthday: '',
+          anniversary: '',
+          wishes_opt_out: 0,
+        });
         setShowModal(false);
         setActiveGroupDropdown(null);
         await refreshRegistry();
@@ -203,6 +221,9 @@ export default function CustomerRegistry({ onStatus, isActive }) {
         cc: record.cc,
         phone: record.phone,
         group_of: record.group_of,
+        birthday: record.birthday || '',
+        anniversary: record.anniversary || '',
+        wishes_opt_out: record.wishes_opt_out ? 1 : 0,
       };
 
       if (record.status === 'duplicate') {
@@ -286,7 +307,12 @@ export default function CustomerRegistry({ onStatus, isActive }) {
 
   const handleEdit = (client) => {
     setActiveGroupDropdown(null);
-    setEditingClient({ ...client });
+    setEditingClient({
+      ...client,
+      birthday: client.birthday || '',
+      anniversary: client.anniversary || '',
+      wishes_opt_out: client.wishes_opt_out ? 1 : 0,
+    });
   };
 
   const handleSaveEdit = async () => {
@@ -348,13 +374,16 @@ export default function CustomerRegistry({ onStatus, isActive }) {
     if (activeSelectedIds.length === 0) return;
     const selectedClients = clients.filter((c) => selectedIdSet.has(c.id));
 
-    const headers = ['Name', 'Group', 'Email', 'CC', 'Phone', 'Added At'];
+    const headers = ['Name', 'Group', 'Email', 'CC', 'Phone', 'Birthday', 'Anniversary', 'Wishes Opt Out', 'Added At'];
     const rows = selectedClients.map((c) => [
       c.name,
       c.group_of || '',
       c.email || '',
       c.cc || '',
       c.phone || '',
+      c.birthday || '',
+      c.anniversary || '',
+      c.wishes_opt_out ? 'Yes' : 'No',
       c.added_at || '',
     ]);
 
@@ -505,7 +534,10 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                 <th>Email</th>
                 <th>CC</th>
                 <th>Phone</th>
-                <th style={{ width: '120px' }}>Added</th>
+                <th style={{ width: '115px' }}>Birthday</th>
+                <th style={{ width: '115px' }}>Anniversary</th>
+                <th style={{ width: '110px' }}>Wishes</th>
+                <th style={{ width: '110px' }}>Added</th>
                 <th style={{ width: '110px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
@@ -570,6 +602,40 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                         aria-label="Edit client phone"
                       />
                     </td>
+                    <td className="registry-cell">
+                      <input
+                        type="text"
+                        value={editingClient.birthday || ''}
+                        onChange={(e) => setEditingClient({ ...editingClient, birthday: e.target.value })}
+                        className="inline-edit-input"
+                        placeholder="YYYY-MM-DD or MM-DD"
+                        aria-label="Edit client birthday"
+                      />
+                    </td>
+                    <td className="registry-cell">
+                      <input
+                        type="text"
+                        value={editingClient.anniversary || ''}
+                        onChange={(e) => setEditingClient({ ...editingClient, anniversary: e.target.value })}
+                        className="inline-edit-input"
+                        placeholder="YYYY-MM-DD or MM-DD"
+                        aria-label="Edit client anniversary"
+                      />
+                    </td>
+                    <td className="registry-cell">
+                      <label className="inline-optout-label">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingClient.wishes_opt_out)}
+                          onChange={(e) =>
+                            setEditingClient({ ...editingClient, wishes_opt_out: e.target.checked ? 1 : 0 })
+                          }
+                          className="registry-checkbox"
+                          aria-label="Opt out of wishes"
+                        />
+                        <span>Opt out</span>
+                      </label>
+                    </td>
                     <td className="registry-cell date-cell">
                       {client.added_at
                         ? new Date(client.added_at).toLocaleDateString('en-IN', {
@@ -631,6 +697,15 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                     <td className="registry-cell">{client.email || <span className="text-muted">—</span>}</td>
                     <td className="registry-cell">{client.cc || <span className="text-muted">—</span>}</td>
                     <td className="registry-cell">{client.phone || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell date-cell">{client.birthday || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell date-cell">{client.anniversary || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell">
+                      {client.wishes_opt_out ? (
+                        <span className="stat-chip status-badge--danger">Opted Out</span>
+                      ) : (
+                        <span className="stat-chip status-badge--success">Active</span>
+                      )}
+                    </td>
                     <td className="registry-cell date-cell">
                       {client.added_at
                         ? new Date(client.added_at).toLocaleDateString('en-IN', {
@@ -840,6 +915,41 @@ export default function CustomerRegistry({ onStatus, isActive }) {
               </div>
             </div>
 
+            <div className="grid-2">
+              <div className="form-group">
+                <label htmlFor="add-client-birthday">Birthday</label>
+                <input
+                  id="add-client-birthday"
+                  type="text"
+                  value={newClient.birthday}
+                  onChange={(e) => setNewClient({ ...newClient, birthday: e.target.value })}
+                  placeholder="YYYY-MM-DD or MM-DD"
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="add-client-anniversary">Anniversary</label>
+                <input
+                  id="add-client-anniversary"
+                  type="text"
+                  value={newClient.anniversary}
+                  onChange={(e) => setNewClient({ ...newClient, anniversary: e.target.value })}
+                  placeholder="YYYY-MM-DD or MM-DD"
+                />
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="dm-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={Boolean(newClient.wishes_opt_out)}
+                  onChange={(e) =>
+                    setNewClient({ ...newClient, wishes_opt_out: e.target.checked ? 1 : 0 })
+                  }
+                />
+                <span>Opt out of automated &amp; bulk wishes</span>
+              </label>
+            </div>
+
             <div className="modal-actions">
               <button
                 type="button"
@@ -870,7 +980,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
         >
           <div
             className="modal-form glass-panel no-pop animate-fade-in"
-            style={{ maxWidth: '920px' }}
+            style={{ maxWidth: 'min(1120px, 95vw)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <h2 style={{ marginBottom: '0.5rem' }}>Import Analysis</h2>
@@ -928,11 +1038,14 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                 <table className="import-preview-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '200px' }}>Name</th>
-                      <th style={{ width: '110px' }}>Group</th>
-                      <th style={{ width: '200px' }}>Email</th>
-                      <th style={{ width: '160px' }}>CC</th>
-                      <th style={{ width: '130px' }}>Phone</th>
+                      <th style={{ width: '175px' }}>Name</th>
+                      <th style={{ width: '100px' }}>Group</th>
+                      <th style={{ width: '185px' }}>Email</th>
+                      <th style={{ width: '145px' }}>CC</th>
+                      <th style={{ width: '120px' }}>Phone</th>
+                      <th style={{ width: '110px' }}>Birthday</th>
+                      <th style={{ width: '110px' }}>Anniversary</th>
+                      <th style={{ width: '115px' }}>Wishes</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -956,6 +1069,15 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                           <td>{record.original_email || '—'}</td>
                           <td className="text-muted">{record.cc || '—'}</td>
                           <td className="text-muted">{record.phone || '—'}</td>
+                          <td className="text-muted">{record.birthday || '—'}</td>
+                          <td className="text-muted">{record.anniversary || '—'}</td>
+                          <td>
+                            {record.wishes_opt_out ? (
+                              <span className="stat-chip status-badge--danger">Opted Out</span>
+                            ) : (
+                              <span className="stat-chip status-badge--success">Active</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

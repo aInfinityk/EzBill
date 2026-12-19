@@ -91,15 +91,16 @@ def open_smtp_connection(sender_email: str, app_password: str, timeout: int = 30
     raise last_err if last_err else RuntimeError(f"Failed to connect to {host}")
 
 
-def show_error_notification(title: str, message: str) -> None:
-    """Sends a native Windows notification for critical errors without flashing a console."""
+def _show_windows_notification(title: str, message: str, icon_name: str = "Error") -> None:
+    """Sends a native Windows balloon notification without flashing a console."""
     try:
         safe_msg = str(message).replace("'", "''").replace('"', '`"')
         safe_title = str(title).replace("'", "''").replace('"', '`"')
+        safe_icon = icon_name if icon_name in {"Error", "Info", "Warning"} else "Info"
         ps_script = (
             f"$t='{safe_title}';$m='{safe_msg}';"
             "[reflection.assembly]::loadwithpartialname('System.Windows.Forms') | Out-Null;"
-            "$i=[System.Windows.Forms.ToolTipIcon]::Error;"
+            f"$i=[System.Windows.Forms.ToolTipIcon]::{safe_icon};"
             "$g=New-Object System.Windows.Forms.NotifyIcon;"
             "$g.Icon=[System.Drawing.Icon]::ExtractAssociatedIcon((Get-Process -id $pid).Path);"
             "$g.Visible=$true;$g.ShowBalloonTip(5000,$t,$m,$i)"
@@ -110,6 +111,16 @@ def show_error_notification(title: str, message: str) -> None:
         )
     except Exception:
         pass
+
+
+def show_error_notification(title: str, message: str) -> None:
+    """Sends a native Windows error notification without flashing a console."""
+    _show_windows_notification(title, message, icon_name="Error")
+
+
+def show_info_notification(title: str, message: str) -> None:
+    """Sends a native Windows info notification without flashing a console."""
+    _show_windows_notification(title, message, icon_name="Info")
 
 
 class SMTPPoolManager:
@@ -196,6 +207,74 @@ class SMTPPoolManager:
 smtp_pool = SMTPPoolManager()
 
 
+def send_pooled_email(
+    sender: dict,
+    company_name: str,
+    receiver_email: str,
+    cc_email: str,
+    subject: str,
+    body: str,
+    attachments: list[str] | None = None,
+    on_progress: Callable[[int, str], None] | None = None,
+) -> None:
+    """Builds a MIME message and sends it via the pooled SMTP connection (with fresh fallback)."""
+    msg = MIMEMultipart()
+    msg["From"] = f"{company_name} <{sender['email']}>"
+    msg["To"] = receiver_email
+    if cc_email:
+        msg["Cc"] = cc_email
+    msg["Subject"] = subject
+    msg.attach(MIMEText(body, "plain", "utf-8"))
+
+    for file_path in attachments or []:
+        if not file_path or not os.path.exists(file_path):
+            continue
+        filename = os.path.basename(file_path)
+        with open(file_path, "rb") as f:
+            part = MIMEApplication(f.read(), Name=filename)
+            part["Content-Disposition"] = f'attachment; filename="{filename}"'
+            msg.attach(part)
+
+    if on_progress:
+        on_progress(30, "Acquiring SMTP connection...")
+
+    recipients = [receiver_email]
+    if cc_email:
+        recipients.extend([c.strip() for c in cc_email.split(",") if c.strip()])
+
+    sender_lock = smtp_pool.get_sender_lock(sender["email"])
+    with sender_lock:
+        used_pool = True
+        fallback_conn = None
+        try:
+            conn = smtp_pool.get_connection(sender["email"], sender["app_password"])
+        except Exception:
+            used_pool = False
+            if on_progress:
+                on_progress(40, "Pool failed, creating fresh connection...")
+            fallback_conn, _, _ = open_smtp_connection(
+                sender["email"], sender["app_password"], timeout=30
+            )
+            conn = fallback_conn
+
+        try:
+            if on_progress:
+                on_progress(70, "Delivering message...")
+            conn.sendmail(sender["email"], recipients, msg.as_string())
+            if used_pool:
+                smtp_pool.release(sender["email"])
+        except Exception:
+            if used_pool:
+                smtp_pool._close_entry(sender["email"])
+            raise
+        finally:
+            if fallback_conn is not None:
+                try:
+                    fallback_conn.quit()
+                except Exception:
+                    pass
+
+
 def send_bill_task(
     task_id: str,
     sender: dict,
@@ -213,12 +292,6 @@ def send_bill_task(
     file_names = ", ".join(os.path.basename(f) for f in temp_files)
     try:
         emit(task_id, 10, "Preparing attachments...")
-        msg = MIMEMultipart()
-        msg["From"] = f"{company_name} <{sender['email']}>"
-        msg["To"] = receiver_email
-        if cc_email:
-            msg["Cc"] = cc_email
-
         final_subject = custom_subject or bill_type["subject"].format(
             company=company_name, name=receiver_name
         )
@@ -226,50 +299,16 @@ def send_bill_task(
             company=company_name, name=receiver_name
         )
 
-        msg["Subject"] = final_subject
-        msg.attach(MIMEText(final_body, "plain"))
-
-        for file_path in temp_files:
-            filename = os.path.basename(file_path)
-            with open(file_path, "rb") as f:
-                part = MIMEApplication(f.read(), Name=filename)
-                part["Content-Disposition"] = f'attachment; filename="{filename}"'
-                msg.attach(part)
-
-        emit(task_id, 30, "Acquiring SMTP connection...")
-        recipients = [receiver_email]
-        if cc_email:
-            recipients.extend([c.strip() for c in cc_email.split(",") if c.strip()])
-
-        sender_lock = smtp_pool.get_sender_lock(sender["email"])
-        with sender_lock:
-            used_pool = True
-            fallback_conn = None
-            try:
-                conn = smtp_pool.get_connection(sender["email"], sender["app_password"])
-            except Exception:
-                used_pool = False
-                emit(task_id, 40, "Pool failed, creating fresh connection...")
-                fallback_conn, _, _ = open_smtp_connection(
-                    sender["email"], sender["app_password"], timeout=30
-                )
-                conn = fallback_conn
-
-            try:
-                emit(task_id, 70, "Delivering message...")
-                conn.sendmail(sender["email"], recipients, msg.as_string())
-                if used_pool:
-                    smtp_pool.release(sender["email"])
-            except Exception:
-                if used_pool:
-                    smtp_pool._close_entry(sender["email"])
-                raise
-            finally:
-                if fallback_conn is not None:
-                    try:
-                        fallback_conn.quit()
-                    except Exception:
-                        pass
+        send_pooled_email(
+            sender=sender,
+            company_name=company_name,
+            receiver_email=receiver_email,
+            cc_email=cc_email,
+            subject=final_subject,
+            body=final_body,
+            attachments=temp_files,
+            on_progress=lambda pct, msg: emit(task_id, pct, msg),
+        )
 
         emit(task_id, 100, "Success!")
 
@@ -282,6 +321,7 @@ def send_bill_task(
             template_name=bill_type.get("name", "Unknown"),
             file_names=file_names,
             status="success",
+            category="invoice",
         )
 
     except Exception as e:
@@ -299,6 +339,7 @@ def send_bill_task(
             file_names=file_names,
             status="failed",
             error_message=str(e),
+            category="invoice",
         )
     finally:
         for f in temp_files:

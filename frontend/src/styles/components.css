@@ -592,7 +592,7 @@ select option {
   width: 100%;
   border-collapse: collapse;
   table-layout: auto;
-  min-width: 900px;
+  min-width: 1120px;
 }
 
 .registry-table th {
@@ -707,6 +707,17 @@ select option {
   outline: none;
 }
 
+.inline-optout-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-light);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 /* Import Analysis Modal */
 .import-summary-card {
   padding: 1rem;
@@ -756,7 +767,7 @@ select option {
   border-collapse: collapse;
   font-size: 0.75rem;
   table-layout: fixed;
-  min-width: 800px;
+  min-width: 1060px;
 }
 
 .import-preview-table thead {
@@ -1600,4 +1611,392 @@ dialog.modal-form-dialog[open] {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+/* ============================================
+   SIDEBAR BADGE & HISTORY FILTERS
+   ============================================ */
+.nav-btn--with-badge {
+  position: relative;
+}
+
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--btn-gradient);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.35);
+}
+
+.sidebar.collapsed .nav-btn .nav-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin-left: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 0.65rem;
+}
+
+.history-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.history-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.history-filter-pill:hover {
+  background: var(--hover-bg);
+  border-color: var(--border-strong);
+  color: var(--text-light);
+}
+
+.history-filter-pill.active {
+  background: var(--btn-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
+}
+
+.history-filter-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: inherit;
+}
+
+.history-filter-pill.active .history-filter-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.history-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.history-cat-badge--invoice {
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  border-color: rgba(99, 102, 241, 0.32);
+}
+
+.history-cat-badge--wish {
+  background: rgba(236, 72, 153, 0.14);
+  color: #f472b6;
+  border-color: rgba(236, 72, 153, 0.32);
+}
+
+.history-cat-badge--milestone {
+  background: rgba(139, 92, 246, 0.16);
+  color: var(--primary);
+  border-color: rgba(139, 92, 246, 0.34);
+}
+
+[data-theme="light"] .history-cat-badge--invoice {
+  background: rgba(67, 56, 202, 0.1);
+  color: #3730a3;
+  border-color: rgba(67, 56, 202, 0.28);
+}
+
+[data-theme="light"] .history-cat-badge--wish {
+  background: rgba(190, 24, 93, 0.1);
+  color: #9d174d;
+  border-color: rgba(190, 24, 93, 0.28);
+}
+
+[data-theme="light"] .history-cat-badge--milestone {
+  background: rgba(138, 33, 201, 0.1);
+  color: var(--primary);
+  border-color: rgba(138, 33, 201, 0.28);
+}
+
+/* ============================================
+   CLIENT WISHES & OCCASION AUTOMATION
+   ============================================ */
+.wishes-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.wishes-subnav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.wishes-subnav-btn:hover {
+  background: var(--hover-bg);
+  border-color: var(--border-strong);
+  color: var(--text-light);
+}
+
+.wishes-subnav-btn.active {
+  background: var(--btn-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(139, 92, 246, 0.34);
+}
+
+.wishes-due-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(236, 72, 153, 0.1));
+  border: 1px solid rgba(139, 92, 246, 0.34);
+  color: var(--text-light);
+}
+
+[data-theme="light"] .wishes-due-banner {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(236, 72, 153, 0.08));
+  border-color: rgba(138, 33, 201, 0.3);
+}
+
+.wishes-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1.25rem;
+}
+
+.wishes-card {
+  padding: 1.25rem;
+  border-radius: 14px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+
+.wishes-card:hover {
+  border-color: rgba(139, 92, 246, 0.38);
+}
+
+/* Never stack backdrop-filter inside modals, tables, or nested glass cards */
+.modal-form .wishes-card,
+.modal-form-dialog .wishes-card,
+.glass-panel .wishes-card,
+.wishes-modal-wide,
+.wishes-modal-wide .glass-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.wishes-mode-badge,
+.wishes-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.wishes-mode-badge--auto {
+  background: rgba(139, 92, 246, 0.16);
+  color: var(--primary);
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+.wishes-mode-badge--prompt {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border-color: var(--status-warning-border);
+}
+
+.wishes-status-badge--scheduled {
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  border-color: rgba(99, 102, 241, 0.32);
+}
+
+.wishes-status-badge--paused {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border-color: var(--status-warning-border);
+}
+
+.wishes-status-badge--completed {
+  background: var(--status-success-bg);
+  color: var(--status-success);
+  border-color: var(--status-success-border);
+}
+
+.wishes-status-badge--draft {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  border-color: var(--border-subtle);
+}
+
+[data-theme="light"] .wishes-status-badge--scheduled {
+  background: rgba(67, 56, 202, 0.1);
+  color: #3730a3;
+  border-color: rgba(67, 56, 202, 0.28);
+}
+
+.wishes-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.wishes-target-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.wishes-client-picker {
+  max-height: 220px;
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.wishes-client-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  color: var(--text-light);
+  transition: background-color 0.15s ease;
+}
+
+.wishes-client-picker-row:hover {
+  background: var(--hover-bg);
+}
+
+.wishes-client-picker-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.wishes-preview-box {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1rem 1.15rem;
+  color: var(--text-light);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.wishes-modal-wide {
+  width: 100%;
+  max-width: min(920px, 95vw);
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+  background: var(--dropdown-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: var(--glass-shadow);
+}
+
+.wishes-skip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.82rem;
+  color: var(--text-light);
+}
+
+[data-theme="light"] .wishes-subnav-btn,
+[data-theme="light"] .history-filter-pill {
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .wishes-subnav-btn.active,
+[data-theme="light"] .history-filter-pill.active {
+  color: #ffffff;
+}
+
+[data-theme="light"] .wishes-card,
+[data-theme="light"] .wishes-preview-box,
+[data-theme="light"] .wishes-client-picker-row {
+  color: var(--text-light);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-filter-pill,
+  .wishes-subnav-btn,
+  .wishes-card {
+    transition: none;
+  }
+
+  .wishes-card:hover,
+  .history-filter-pill:hover,
+  .wishes-subnav-btn:hover {
+    transform: none;
+  }
 }

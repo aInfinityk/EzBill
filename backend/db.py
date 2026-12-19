@@ -58,6 +58,9 @@ def init_db(force: bool = False):
                     cc TEXT DEFAULT '',
                     phone TEXT DEFAULT '',
                     group_of TEXT DEFAULT '',
+                    birthday TEXT DEFAULT '',
+                    anniversary TEXT DEFAULT '',
+                    wishes_opt_out INTEGER DEFAULT 0,
                     added_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
 
@@ -75,32 +78,112 @@ def init_db(force: bool = False):
                     cc_email TEXT DEFAULT '',
                     template_name TEXT,
                     file_names TEXT,
+                    category TEXT DEFAULT 'invoice',
                     status TEXT DEFAULT 'pending',
                     error_message TEXT DEFAULT '',
                     dispatched_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
 
+                CREATE TABLE IF NOT EXISTS wish_templates (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    occasion_type TEXT DEFAULT 'festival',
+                    subject TEXT DEFAULT '',
+                    body TEXT DEFAULT '',
+                    attachment_path TEXT DEFAULT '',
+                    attachment_name TEXT DEFAULT '',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS wish_campaigns (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    occasion TEXT DEFAULT '',
+                    template_id TEXT DEFAULT '',
+                    sender_id TEXT DEFAULT '',
+                    target_mode TEXT DEFAULT 'all',
+                    target_groups TEXT DEFAULT '[]',
+                    target_client_ids TEXT DEFAULT '[]',
+                    include_cc INTEGER DEFAULT 0,
+                    scheduled_date TEXT DEFAULT '',
+                    recurrence TEXT DEFAULT 'none',
+                    delivery_mode TEXT DEFAULT 'prompt',
+                    attachment_path TEXT DEFAULT '',
+                    attachment_name TEXT DEFAULT '',
+                    custom_subject TEXT DEFAULT '',
+                    custom_body TEXT DEFAULT '',
+                    status TEXT DEFAULT 'scheduled',
+                    snoozed_until TEXT DEFAULT '',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    last_run_at TEXT DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS wish_milestone_rules (
+                    id TEXT PRIMARY KEY,
+                    occasion_type TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    enabled INTEGER DEFAULT 0,
+                    template_id TEXT DEFAULT '',
+                    sender_id TEXT DEFAULT '',
+                    include_cc INTEGER DEFAULT 0,
+                    delivery_mode TEXT DEFAULT 'prompt',
+                    snoozed_until TEXT DEFAULT '',
+                    last_run_at TEXT DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS wish_logs (
+                    id TEXT PRIMARY KEY,
+                    source_type TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    client_id TEXT NOT NULL,
+                    client_name TEXT DEFAULT '',
+                    recipient_email TEXT DEFAULT '',
+                    cc_email TEXT DEFAULT '',
+                    sender_email TEXT DEFAULT '',
+                    occasion TEXT DEFAULT '',
+                    send_year INTEGER NOT NULL,
+                    status TEXT DEFAULT 'sent',
+                    error_message TEXT DEFAULT '',
+                    sent_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_clients_added_at ON clients(added_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_history_dispatched_at ON dispatch_history(dispatched_at DESC);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_wish_logs_unique
+                    ON wish_logs(source_type, source_id, client_id, send_year);
+                CREATE INDEX IF NOT EXISTS idx_wish_logs_sent_at ON wish_logs(sent_at DESC);
                 """
             )
             conn.commit()
             print(f"[Database] Initialized at {config.DB_PATH}")
 
-            # Auto-migration: add group_of column if missing
-            try:
-                conn.execute("SELECT group_of FROM clients LIMIT 1")
-            except sqlite3.OperationalError:
-                conn.execute("ALTER TABLE clients ADD COLUMN group_of TEXT DEFAULT ''")
-                conn.commit()
-                print("[Database] Migrated: added 'group_of' column to clients.")
+            # Auto-migrations for existing databases
+            migrations = [
+                ("clients", "group_of", "TEXT DEFAULT ''"),
+                ("clients", "birthday", "TEXT DEFAULT ''"),
+                ("clients", "anniversary", "TEXT DEFAULT ''"),
+                ("clients", "wishes_opt_out", "INTEGER DEFAULT 0"),
+                ("dispatch_history", "category", "TEXT DEFAULT 'invoice'"),
+            ]
+            for table, column, col_def in migrations:
+                try:
+                    conn.execute(f"SELECT {column} FROM {table} LIMIT 1")
+                except sqlite3.OperationalError:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+                    conn.commit()
+                    print(f"[Database] Migrated: added '{column}' column to {table}.")
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_history_category ON dispatch_history(category)"
+            )
+            conn.commit()
         finally:
             conn.close()
 
         # Auto-migrate from JSON if legacy JSON files exist
         migrate_from_json()
 
-        # Seed default settings if the table has no app_config row
+        # Seed default settings and wish starters if missing
         conn = get_conn()
         try:
             row = conn.execute("SELECT value FROM settings WHERE key = 'app_config'").fetchone()
@@ -111,6 +194,37 @@ def init_db(force: bool = False):
                 )
                 conn.commit()
                 print("[Database] Seeded default settings.")
+
+            tpl_count = conn.execute("SELECT COUNT(*) FROM wish_templates").fetchone()[0]
+            if tpl_count == 0:
+                now_iso = datetime.now().isoformat()
+                for tpl in config.DEFAULT_WISH_TEMPLATES:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO wish_templates "
+                        "(id, name, occasion_type, subject, body, attachment_path, attachment_name, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, '', '', ?)",
+                        (
+                            tpl["id"],
+                            tpl["name"],
+                            tpl["occasion_type"],
+                            tpl["subject"],
+                            tpl["body"],
+                            now_iso,
+                        ),
+                    )
+                conn.commit()
+
+            rule_count = conn.execute("SELECT COUNT(*) FROM wish_milestone_rules").fetchone()[0]
+            if rule_count == 0:
+                for rule in config.DEFAULT_MILESTONE_RULES:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO wish_milestone_rules "
+                        "(id, occasion_type, label, enabled, template_id, sender_id, include_cc, "
+                        "delivery_mode, snoozed_until, last_run_at) "
+                        "VALUES (?, ?, ?, 0, ?, '', 0, 'prompt', '', '')",
+                        (rule["id"], rule["occasion_type"], rule["label"], rule["template_id"]),
+                    )
+                conn.commit()
         finally:
             conn.close()
 
@@ -423,8 +537,9 @@ def import_tables(data: dict, strategy: str = "overwrite") -> tuple:
                     continue
 
                 count = 0
+                col_defaults = config.EXPORTABLE_TABLES[table].get("defaults", {})
                 for row in rows:
-                    values = tuple(row.get(col, "") for col in cols)
+                    values = tuple(row.get(col, col_defaults.get(col, "")) for col in cols)
                     conn.execute(sql, values)
                     count += 1
 

@@ -7,6 +7,7 @@ import TaskMonitor from './components/TaskMonitor';
 import StatusToast from './components/StatusToast';
 import CustomerRegistry from './components/CustomerRegistry';
 import History from './components/History';
+import Wishes from './components/Wishes';
 
 const API_BASE = '/api';
 
@@ -70,6 +71,7 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [status, setStatus] = useState(null);
   const [settings, setSettings] = useState(null);
+  const [dueCount, setDueCount] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [isAppLoaded, setIsAppLoaded] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark');
@@ -94,6 +96,25 @@ function App() {
     });
   }, []);
 
+  const fetchDueCount = useCallback(async (signal) => {
+    try {
+      const res = await fetch(`${API_BASE}/wishes/due`, signal ? { signal } : undefined);
+      if (!res.ok) return;
+      const data = await res.json();
+      const count =
+        typeof data?.count === 'number'
+          ? data.count
+          : Array.isArray(data?.items)
+            ? data.items.length
+            : 0;
+      setDueCount(count);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        console.error('Failed to fetch due wishes count:', err);
+      }
+    }
+  }, []);
+
   const fetchSettings = useCallback(async (isInitial = false) => {
     const maxAttempts = isInitial ? 6 : 2;
     let lastErr = null;
@@ -110,6 +131,7 @@ function App() {
         setSettings(normalized);
         setLoadError('');
         if (isInitial) setIsAppLoaded(true);
+        fetchDueCount();
         return normalized;
       } catch (err) {
         lastErr = err;
@@ -125,7 +147,7 @@ function App() {
     setLoadError(lastErr?.message || 'Unable to connect to EzBill backend.');
     if (isInitial) setIsAppLoaded(true);
     return null;
-  }, []);
+  }, [fetchDueCount]);
 
   const patchSettings = useCallback(async (partialUpdates) => {
     setSettings((prev) => (prev ? normalizeSettings({ ...prev, ...partialUpdates }) : prev));
@@ -150,6 +172,18 @@ function App() {
   useEffect(() => {
     fetchSettings(true);
   }, [fetchSettings]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDueCount(controller.signal);
+    const intervalId = setInterval(() => {
+      fetchDueCount();
+    }, 5 * 60 * 1000);
+    return () => {
+      controller.abort();
+      clearInterval(intervalId);
+    };
+  }, [fetchDueCount]);
 
   useEffect(() => {
     if (showEgg) {
@@ -251,6 +285,16 @@ function App() {
 
           <button
             type="button"
+            className={`nav-btn nav-btn--with-badge ${activeTab === 'wishes' ? 'active' : ''}`}
+            onClick={() => selectTab('wishes')}
+          >
+            <span aria-hidden="true">🎉</span>
+            <span className="nav-label">Wishes</span>
+            {dueCount > 0 && <span className="nav-badge">{dueCount}</span>}
+          </button>
+
+          <button
+            type="button"
             className={`nav-btn ${activeTab === 'history' ? 'active' : ''}`}
             onClick={() => selectTab('history')}
           >
@@ -316,6 +360,20 @@ function App() {
           <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
             <TabErrorBoundary tabName="Document Studio">
               <PDFSplitter settings={settings} onStatus={triggerStatus} onPatchSettings={patchSettings} />
+            </TabErrorBoundary>
+          </div>
+        )}
+
+        {visitedTabs.has('wishes') && (
+          <div style={{ display: activeTab === 'wishes' ? 'block' : 'none' }}>
+            <TabErrorBoundary tabName="Wishes">
+              <Wishes
+                settings={settings}
+                onStatus={triggerStatus}
+                onPatchSettings={patchSettings}
+                onDueCountChange={setDueCount}
+                isActive={activeTab === 'wishes'}
+              />
             </TabErrorBoundary>
           </div>
         )}

@@ -26,7 +26,7 @@
 
 ## Phase 3: Desktop Migration ✅
 
-- [X] **pywebview Native Window**: Desktop app wrapper with `backend/launcher.py` (605 lines).
+- [X] **pywebview Native Window**: Desktop app wrapper with `backend/launcher.py` (626 lines).
 - [X] **System Tray Integration**: `pystray`-based tray icon with "Open Dashboard" and "Exit" menu. Close-to-tray behavior.
 - [X] **Single-Instance Mutex**: Prevents multiple instances via port binding (port 42069).
 - [X] **Smart Window Persistence**: Size and position saved to SQLite across launches.
@@ -71,6 +71,18 @@
 - [X] **Phase 1 — GitHub, Repository Hygiene, Security & CI**: Untracked `frontend/node_modules/`, `frontend/dist/`, and `.bak` files from Git; removed stray `backend/ezbill.log`, unused `frontend/public/icons.svg`, and design reference leftovers; expanded `.gitignore`; added `.gitattributes`, `.editorconfig`, `pyproject.toml`, `CHANGELOG.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/`, and `.github/workflows/ci.yml`; dropped `PyPDF2` and pinned bounds in `backend/requirements.txt`; added `--setup` to `start.bat` and `--skip-frontend` to `Installer/build.py`; rewrote `README.md` with accurate endpoints and removed all legacy branding references.
 - [X] **Phase 2 — Backend Decomposition, `pymupdf` Migration & Unit Tests**: Replaced monolithic `database.py` and `main.py` logic with modular `config.py`, `db.py`, `repositories/` (`clients.py`, `settings.py`, `history.py`, `suggestions.py`), `services/` (`smtp_service.py`, `pdf_service.py`), thin `main.py`, and `launcher.py`; migrated all PDF extraction, splitting, smart naming, and left-column Remarks highlighting directly onto `pymupdf`; added `tests/` unit suite (`conftest.py`, `test_repositories.py`, `test_settings_and_backup.py`, `test_pdf_service.py`, `test_api.py`).
 - [X] **Phase 3 — Frontend Decomposition, Design System & UX Polish**: Extracted `utils/emailHelpers.js`, `hooks/useRegistry.js`, `hooks/useRecipientSuggestions.js`, `components/dispatch/` (`SmartAutocompleteInput.jsx` with full keyboard navigation, `GhostSuggestionsRow.jsx`, `ClientPrompts.jsx`), and reusable glass `<ConfirmDialog />` (replacing all `window.confirm()` calls); split `index.css` into `styles/tokens.css`, `styles/base-layout.css`, and `styles/components.css`; fixed Light Mode contrast, reduced stacked `backdrop-filter` overhead, added `prefers-reduced-motion`, and fixed the collapsed-sidebar 7-click Easter Egg reveal.
+
+---
+
+## Phase 7: Client Wishes & Occasion Automation ✅
+
+- [X] **Template Studio**: Full CRUD for email-only wish templates (`festival`, `occasion`, `birthday`, `anniversary`) with 6 seeded defaults, clickable placeholder chips (`{name}`, `{company}`, `{group}`, `{occasion}`, `{year}`), image/PDF banner attachments (`/api/wishes/attachments`), and live sample preview.
+- [X] **Scheduled Campaigns & Quick One-Off Wishes**: Targeted delivery (`all`, `groups`, `clients`), `none`/`yearly` recurrence (`YYYY-MM-DD` / `MM-DD` with Feb 29 non-leap-year fallback), `include_cc` toggle, `prompt` vs `auto` delivery modes, and live batch cancellation (`/api/wishes/cancel/{task_id}`).
+- [X] **Birthday & Anniversary Milestone Rules**: Configurable `Client Birthdays` and `Client Anniversaries` rules with per-rule enable toggle, sender/template/CC selection, and `prompt` vs `auto` delivery modes.
+- [X] **Due Queue, Snooze & Dry-Run Preview**: Sidebar `Wishes` due-count badge (`GET /api/wishes/due`), 1–365 day snooze (`POST /api/wishes/due/snooze`), dry-run preview modal (`POST /api/wishes/preview`) showing eligible/skipped breakdowns (`already_sent`, `opted_out`, `missing_email`, `duplicate_email`) and daily cap headroom, plus mandatory preview confirmation before enabling `auto` mode.
+- [X] **Reactive Scheduler Loop & Concurrency Guards**: `asyncio.Event`-driven `wish_scheduler_loop` (15-min wakeup + instant signaling on settings, campaign, milestone, snooze, and DB import/revert updates), configurable send hour, grace window, batch delay, daily cap, master `"Always prompt before scheduled sends"` safety toggle, and active-source locking (`409` on concurrent dispatch).
+- [X] **Background `--minimized` / `--background` Tray Auto-Start**: Silent hidden-window startup in `backend/launcher.py`, `"Start minimized to system tray"` toggle in `Settings.jsx` (`HKCU\...\Run` `--minimized` registration), and single-instance `WAKE_UP` restoration preserving maximized state.
+- [X] **Registry, Segregated History & 7-Table Backup Sync**: Synced `birthday`, `anniversary`, and `wishes_opt_out` across Client Registry (Add modal, View mode, Inline Edit mode, CSV Import Preview/Execution, Batch CSV Export), added category filters & live counts (`All`, `Invoices`, `Wishes`, `Milestones`) to `History.jsx` (`/api/history`, `/api/history/counts`), and expanded Settings export/import to all 7 `EXPORTABLE_TABLES` (`wish_templates`, `wish_campaigns`, `wish_milestone_rules`, `wish_logs`).
 
 ---
 
@@ -122,18 +134,20 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 
 | Component | File | Size |
 | --- | --- | --- |
-| Configuration & Constants | `backend/config.py` | 129 lines |
-| SQLite Core & 3-Tier Backups | `backend/db.py` | 445 lines |
-| Desktop Launcher & Tray | `backend/launcher.py` | 605 lines |
-| FastAPI App & WebSocket | `backend/main.py` | 564 lines |
+| Configuration & Constants | `backend/config.py` | 338 lines |
+| SQLite Core & 3-Tier Backups | `backend/db.py` | 560 lines |
+| Desktop Launcher & Tray | `backend/launcher.py` | 626 lines |
+| FastAPI App & WebSocket | `backend/main.py` | 1024 lines |
 | Repositories Package Init | `backend/repositories/__init__.py` | 4 lines |
-| Clients Repository & CSV Engine | `backend/repositories/clients.py` | 292 lines |
-| Dispatch History Repository | `backend/repositories/history.py` | 61 lines |
+| Clients Repository & CSV Engine | `backend/repositories/clients.py` | 393 lines |
+| Dispatch History Repository | `backend/repositories/history.py` | 93 lines |
 | Settings Repository | `backend/repositories/settings.py` | 79 lines |
 | Recipient Suggestions Repository | `backend/repositories/suggestions.py` | 317 lines |
+| Wishes Repository | `backend/repositories/wishes.py` | 645 lines |
 | Services Package Init | `backend/services/__init__.py` | 4 lines |
 | PyMuPDF Document Service | `backend/services/pdf_service.py` | 283 lines |
-| Pooled SMTP Dispatch Service | `backend/services/smtp_service.py` | 313 lines |
+| Pooled SMTP Dispatch Service | `backend/services/smtp_service.py` | 354 lines |
+| Wishes Automation Service | `backend/services/wish_service.py` | 596 lines |
 | Python Dependencies | `backend/requirements.txt` | 9 lines |
 
 ### Frontend (`frontend/src/`)
@@ -141,11 +155,11 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 | Component | File | Size |
 | --- | --- | --- |
 | Entry Point | `frontend/src/main.jsx` | 11 lines |
-| App Shell & Navigation | `frontend/src/App.jsx` | 345 lines |
+| App Shell & Navigation | `frontend/src/App.jsx` | 403 lines |
 | Stylesheet Entry | `frontend/src/index.css` | 3 lines |
 | Aetheric Design Tokens | `frontend/src/styles/tokens.css` | 123 lines |
 | Base Layout & Animations | `frontend/src/styles/base-layout.css` | 431 lines |
-| Component & Modal Styles | `frontend/src/styles/components.css` | 1603 lines |
+| Component & Modal Styles | `frontend/src/styles/components.css` | 2002 lines |
 | Email Parsing & Template Helpers | `frontend/src/utils/emailHelpers.js` | 64 lines |
 | Registry State Hook | `frontend/src/hooks/useRegistry.js` | 86 lines |
 | Recipient Suggestions Hook | `frontend/src/hooks/useRecipientSuggestions.js` | 41 lines |
@@ -154,9 +168,15 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 | Ghost Suggestions Row | `frontend/src/components/dispatch/GhostSuggestionsRow.jsx` | 72 lines |
 | Client Add/Update Prompts | `frontend/src/components/dispatch/ClientPrompts.jsx` | 192 lines |
 | Document Studio UI | `frontend/src/components/PDFSplitter.jsx` | 491 lines |
-| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 1036 lines |
-| Settings UI | `frontend/src/components/Settings.jsx` | 1034 lines |
-| History UI | `frontend/src/components/History.jsx` | 171 lines |
+| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 1158 lines |
+| Settings UI | `frontend/src/components/Settings.jsx` | 1091 lines |
+| History UI | `frontend/src/components/History.jsx` | 233 lines |
+| Wishes Coordinator UI | `frontend/src/components/Wishes.jsx` | 500 lines |
+| Due Queue & Quick Wish Panel | `frontend/src/components/wishes/DueQuickSendPanel.jsx` | 642 lines |
+| Campaigns & Milestones Panel | `frontend/src/components/wishes/CampaignsMilestonesPanel.jsx` | 1134 lines |
+| Wish Template Studio Panel | `frontend/src/components/wishes/TemplateStudioPanel.jsx` | 498 lines |
+| Wish Logs & Preferences Panel | `frontend/src/components/wishes/LogsPreferencesPanel.jsx` | 405 lines |
+| Wish Dry-Run Preview Modal | `frontend/src/components/wishes/WishPreviewModal.jsx` | 383 lines |
 | Task Monitor UI | `frontend/src/components/TaskMonitor.jsx` | 179 lines |
 | Status Toast UI | `frontend/src/components/StatusToast.jsx` | 70 lines |
 | Reusable Confirm Dialog | `frontend/src/components/ConfirmDialog.jsx` | 113 lines |
@@ -165,11 +185,12 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 
 | Component | File | Size |
 | --- | --- | --- |
-| Pytest Fixtures & Temp DB Isolation | `tests/conftest.py` | 40 lines |
+| Pytest Fixtures & Temp DB Isolation | `tests/conftest.py` | 41 lines |
 | API Endpoint Tests | `tests/test_api.py` | 186 lines |
 | PyMuPDF Service & Sample Tests | `tests/test_pdf_service.py` | 226 lines |
 | Repository & Suggestions Tests | `tests/test_repositories.py` | 188 lines |
 | Settings, Export & Backup Tests | `tests/test_settings_and_backup.py` | 132 lines |
+| Client Wishes & History Tests | `tests/test_wishes.py` | 445 lines |
 | Build Pipeline Script | `Installer/build.py` | 206 lines |
 | Inno Setup Script | `Installer/setup.iss` | 86 lines |
 | Installer Guide | `Installer/README.md` | 37 lines |

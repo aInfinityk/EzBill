@@ -27,6 +27,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PRE_IMPORT_BACKUP_PATH", str(tmp_path / "app_data_pre_import.db"))
     monkeypatch.setattr(config, "INTERVAL_BACKUP_PATH", str(tmp_path / "app_data_interval.db"))
     monkeypatch.setattr(config, "TEMP_DIR", str(tmp_path / "temp"))
+    monkeypatch.setattr(config, "WISH_ASSETS_DIR", str(tmp_path / "wish_assets"))
 
     db._db_initialized = False
     db.init_db(force=True)

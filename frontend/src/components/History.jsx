@@ -1,28 +1,61 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 
 const API_BASE = '/api';
 
+const CATEGORY_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'invoice', label: 'Invoices' },
+  { id: 'wish', label: 'Wishes' },
+  { id: 'milestone', label: 'Milestones' },
+];
+
 export default function History({ onStatus, isActive }) {
   const [history, setHistory] = useState([]);
+  const [category, setCategory] = useState('all');
+  const [counts, setCounts] = useState({ all: 0, invoice: 0, wish: 0, milestone: 0 });
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const fetchAbortRef = useRef(null);
 
-  const fetchHistory = useCallback(async (signal) => {
+  const fetchHistory = useCallback(async (externalSignal) => {
+    fetchAbortRef.current?.abort();
+    const localController = externalSignal ? null : new AbortController();
+    fetchAbortRef.current = localController;
+    const signal = externalSignal || localController.signal;
+
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/history?limit=200`, signal ? { signal } : undefined);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const categoryParam = category !== 'all' ? `&category=${encodeURIComponent(category)}` : '';
+      const [historyRes, countsRes] = await Promise.all([
+        fetch(`${API_BASE}/history?limit=200${categoryParam}`, { signal }),
+        fetch(`${API_BASE}/history/counts`, { signal }),
+      ]);
+      if (!historyRes.ok) throw new Error(`HTTP ${historyRes.status}`);
+      const data = await historyRes.json();
       setHistory(Array.isArray(data) ? data : []);
+
+      if (countsRes.ok) {
+        const countsData = await countsRes.json();
+        if (countsData && typeof countsData === 'object') {
+          setCounts({
+            all: Number(countsData.all) || 0,
+            invoice: Number(countsData.invoice) || 0,
+            wish: Number(countsData.wish) || 0,
+            milestone: Number(countsData.milestone) || 0,
+          });
+        }
+      }
     } catch (err) {
       if (err.name === 'AbortError') return;
       console.error('Failed to load history', err);
       onStatus?.('Failed to load dispatch history.', 'error');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) {
+        setLoading(false);
+      }
     }
-  }, [onStatus]);
+  }, [category, onStatus]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -39,10 +72,22 @@ export default function History({ onStatus, isActive }) {
         (record.recipient_name || '').toLowerCase().includes(q) ||
         (record.recipient_email || '').toLowerCase().includes(q) ||
         (record.template_name || '').toLowerCase().includes(q) ||
+        (record.category || '').toLowerCase().includes(q) ||
         (record.status || '').toLowerCase().includes(q) ||
         (record.file_names || '').toLowerCase().includes(q)
     );
   }, [history, searchQuery]);
+
+  const getCategoryBadge = (rawCategory) => {
+    const cat = (rawCategory || 'invoice').toLowerCase();
+    if (cat === 'wish') {
+      return <span className="stat-chip history-cat-badge history-cat-badge--wish">Wish</span>;
+    }
+    if (cat === 'milestone') {
+      return <span className="stat-chip history-cat-badge history-cat-badge--milestone">Milestone</span>;
+    }
+    return <span className="stat-chip history-cat-badge history-cat-badge--invoice">Invoice</span>;
+  };
 
   const getStatusBadge = (status) => {
     const s = (status || '').toLowerCase();
@@ -71,7 +116,22 @@ export default function History({ onStatus, isActive }) {
     <div className="animate-fade-in">
       <div className="page-header">
         <h1 className="page-title">Dispatch History</h1>
-        <p className="page-subtitle">Audit log of all sent invoices and operations.</p>
+        <p className="page-subtitle">Audit log of all sent invoices, wishes, and milestone dispatches.</p>
+      </div>
+
+      <div className="history-filter-bar" role="group" aria-label="Filter dispatch history by category">
+        {CATEGORY_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`history-filter-pill ${category === f.id ? 'active' : ''}`}
+            aria-pressed={category === f.id}
+            onClick={() => setCategory(f.id)}
+          >
+            <span>{f.label}</span>
+            <span className="history-filter-count">{counts[f.id] ?? 0}</span>
+          </button>
+        ))}
       </div>
 
       <div className="registry-toolbar">
@@ -118,6 +178,7 @@ export default function History({ onStatus, isActive }) {
             <tr>
               <th>Date</th>
               <th>Recipient</th>
+              <th>Category</th>
               <th>Status</th>
               <th>Files Sent</th>
               <th>Details / Error</th>
@@ -126,7 +187,7 @@ export default function History({ onStatus, isActive }) {
           <tbody>
             {filteredHistory.length === 0 ? (
               <tr>
-                <td colSpan="5" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                <td colSpan="6" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
                   {history.length === 0 ? 'No dispatch history found.' : 'No records match your search.'}
                 </td>
               </tr>
@@ -140,6 +201,7 @@ export default function History({ onStatus, isActive }) {
                       {record.recipient_email}
                     </div>
                   </td>
+                  <td className="registry-cell">{getCategoryBadge(record.category)}</td>
                   <td className="registry-cell">{getStatusBadge(record.status)}</td>
                   <td className="registry-cell" style={{ maxWidth: '150px' }}>
                     <div

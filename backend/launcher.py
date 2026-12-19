@@ -9,6 +9,7 @@ desktop window via pywebview, and provides a system tray icon for control.
 This file is ONLY used by PyInstaller. For development, use main.py directly.
 """
 
+import argparse
 import ctypes
 import os
 import socket
@@ -134,7 +135,7 @@ class NativeAPI:
         dirs = self._window.create_file_dialog(folder_dialog)
         return dirs[0] if dirs else None
 
-    def set_auto_start(self, enabled: bool):
+    def set_auto_start(self, enabled: bool, minimized: bool = True):
         """Adds or removes the application from Windows Startup registry."""
         import winreg
 
@@ -147,7 +148,8 @@ class NativeAPI:
         try:
             key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE)
             if enabled:
-                winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, f'"{exe_path}"')
+                cmd = f'"{exe_path}" --minimized' if minimized else f'"{exe_path}"'
+                winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, cmd)
             else:
                 try:
                     winreg.DeleteValue(key, app_name)
@@ -253,7 +255,8 @@ class EzBillApp:
     HOST = "127.0.0.1"
     LOCK_PORT = 42069
 
-    def __init__(self):
+    def __init__(self, start_minimized: bool = False):
+        self.start_minimized = bool(start_minimized)
         self.PORT = find_free_port()
         self.server_thread = None
         self._uvicorn_server = None
@@ -442,9 +445,14 @@ class EzBillApp:
         if self.window and not self._exiting:
             try:
                 with self._state_lock:
+                    was_minimized = self._is_minimized
+                    was_maximized = self._is_maximized
                     self._is_minimized = False
                 self.window.show()
-                self.window.restore()
+                if was_minimized:
+                    self.window.restore()
+                if was_maximized:
+                    self.window.maximize()
             except Exception as e:
                 _log(f"[Window Error] Restore failed: {e}")
 
@@ -521,16 +529,20 @@ class EzBillApp:
 
     def _on_webview_started(self):
         """Runs on pywebview's startup helper thread once GUI loop starts."""
-        try:
-            if self.window:
-                self.window.events.shown.wait(10)
-        except Exception:
-            pass
+        if not self.start_minimized:
+            try:
+                if self.window:
+                    self.window.events.shown.wait(10)
+            except Exception:
+                pass
         self._create_tray()
 
     def run(self):
         _install_excepthooks()
-        _log(f"Launching EzBill (frozen={getattr(sys, 'frozen', False)}, pid={os.getpid()})")
+        _log(
+            f"Launching EzBill (frozen={getattr(sys, 'frozen', False)}, "
+            f"pid={os.getpid()}, minimized={self.start_minimized})"
+        )
 
         if not self._check_single_instance():
             _log("Another instance is already running; sent WAKE_UP and exiting.")
@@ -574,6 +586,7 @@ class EzBillApp:
             x=self._window_state["x"],
             y=self._window_state["y"],
             maximized=self._is_maximized,
+            hidden=self.start_minimized,
             min_size=(900, 600),
             background_color="#09050d",
             js_api=api,
@@ -601,5 +614,13 @@ class EzBillApp:
         self._on_exit()
 
 
+def _parse_args(argv=None):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--minimized", "--background", action="store_true", dest="start_minimized")
+    args, _ = parser.parse_known_args(argv)
+    return args
+
+
 if __name__ == "__main__":
-    EzBillApp().run()
+    cli_args = _parse_args()
+    EzBillApp(start_minimized=cli_args.start_minimized).run()

@@ -28,17 +28,24 @@ EzBill streamlines email dispatch for Tally-exported PDF invoices with automated
 - **Remarks Highlighter**: Highlights remarks vertically between `"Remarks:"` and `"Company's PAN"` while constraining horizontally to the left column so adjacent bank details are never touched; includes 6 color presets, a custom color picker, and live preview.
 - **Settings Persistence**: Persists Auto-Rename, Remarks Highlighter toggle, highlight color, and Document Studio output folder via `PATCH /api/settings` and local state, while isolating and cleaning temporary job folders.
 
-### Customer Registry & 3-Tier Backups
-- **SQLite Registry (WAL Mode)**: Stores client records (`name`, `email`, `cc`, `phone`, `group_of`) and dispatch history under `%APPDATA%\EzBill\app_data.db` in packaged builds.
+### Customer Registry, Segregated History & 3-Tier Backups
+- **SQLite Registry (WAL Mode)**: Stores client records (`name`, `email`, `cc`, `phone`, `group_of`, `birthday`, `anniversary`, `wishes_opt_out`) and categorized dispatch history (`invoice`, `wish`, `milestone`) under `%APPDATA%\EzBill\app_data.db` in packaged builds.
+- **Segregated History View**: Filterable History table with live category pills (`All`, `Invoices`, `Wishes`, `Milestones`) backed by `/api/history` and `/api/history/counts`.
 - **2-Step CSV Import**: Analyze → Preview → Execute workflow with header aliasing, missing-name fallback, duplicate detection, and conflict resolution.
-- **Inline Editing & Batch Actions**: Spreadsheet-like inline editing, batch delete with glass `<ConfirmDialog />` guards, and selected CSV export.
+- **Inline Editing & Batch Actions**: Spreadsheet-like inline editing (including birthday, anniversary, and wish opt-out status), batch delete with glass `<ConfirmDialog />` guards, and selected CSV export.
 - **3-Tier Backup & Revert**:
   - **Continuous**: Automatic SQLite `.backup()` snapshot before write operations.
   - **Interval**: Reactive `asyncio.Event`-driven periodic backups (`15m`, `30m`, `1h`, `6h`, `24h`, or custom).
-  - **Pre-Import**: Automatic checkpoint before CSV or JSON imports, plus selective JSON export/import (`EzBill_Backup_*.json`) and one-click revert.
+  - **Pre-Import**: Automatic checkpoint before CSV or JSON imports, plus selective 7-table JSON export/import (`EzBill_Backup_*.json` covering `settings`, `clients`, `dispatch_history`, `wish_templates`, `wish_campaigns`, `wish_milestone_rules`, `wish_logs`) and one-click revert.
+
+### Client Wishes & Occasion Automation
+- **Template Studio**: Create and manage email-only wish templates (`festival`, `occasion`, `birthday`, `anniversary`) with 6 seeded defaults, clickable placeholder chips (`{name}`, `{company}`, `{group}`, `{occasion}`, `{year}`), image/PDF banner attachments, and live sample preview.
+- **Quick Wishes, Scheduled Campaigns & Milestone Rules**: Send targeted one-off wishes (`all`, `groups`, `clients`), schedule one-time or yearly festival campaigns (`YYYY-MM-DD` / `MM-DD` with Feb 29 leap-year fallback), and automate daily client Birthday & Anniversary greetings.
+- **Due Queue, Snooze & Dry-Run Preview**: Live sidebar due-count badge, 1–365 day snooze, dry-run preview modal with eligible/skipped breakdown (`already_sent`, `opted_out`, `missing_email`, `duplicate_email`) and daily cap headroom, plus cancelable WebSocket-tracked batch runs.
+- **Reactive Scheduler & Safety Controls**: `asyncio.Event`-driven `wish_scheduler_loop` with configurable send hour, grace window, batch delay, daily cap, master `"Always prompt before scheduled sends"` guard, mandatory preview confirmation before enabling `auto` mode, and active-source concurrency locks.
 
 ### Desktop Experience & Aetheric UI
-- **Native Windows Shell**: `pywebview` window + `pystray` system tray (close-to-tray), single-instance port lock (`42069`), auto-port discovery (`8000–8050`), persisted window geometry, and Windows Registry auto-start toggle.
+- **Native Windows Shell**: `pywebview` window + `pystray` system tray (close-to-tray), `--minimized` / `--background` silent tray auto-start (`HKCU\...\Run` integration via `"Start minimized to system tray"`), single-instance port lock (`42069` with `WAKE_UP` restore), auto-port discovery (`8000–8050`), and persisted window geometry.
 - **Aetheric Dark & Light Themes**: Modular CSS custom properties (`tokens.css`, `base-layout.css`, `components.css`) with high-contrast Light Mode, `prefers-reduced-motion` support, real-time WebSocket task cards, floating status toasts, and the 7-click logo Easter Egg (`Made by aInfinityk`).
 
 ---
@@ -46,19 +53,20 @@ EzBill streamlines email dispatch for Tally-exported PDF invoices with automated
 ## 🏗️ Architecture Overview
 
 ### Backend (`backend/`)
-- `config.py`: App directory (`%APPDATA%\EzBill` when frozen), resource path resolution, defaults, and SMTP host mappings.
-- `db.py`: Thread-safe SQLite WAL connection management, schema initialization, 3-tier backup/restore, and JSON export/import validation.
-- `repositories/`: Data-access layer split into `clients.py`, `settings.py`, `history.py`, and `suggestions.py`.
-- `services/`: Business logic split into `smtp_service.py` (pooled SMTP & dispatch task runner) and `pdf_service.py` (pure `pymupdf` extraction, splitting, smart naming, and Remarks highlighting).
-- `main.py`: FastAPI REST endpoints, `/ws/tasks` WebSocket broadcast channel, lifespan startup/shutdown, and static `frontend/dist` serving.
-- `launcher.py`: `EzBillApp` and `NativeAPI` desktop wrapper (`pywebview`, `pystray`, single-instance lock, capped `ezbill.log`).
+- `config.py`: App directory (`%APPDATA%\EzBill` when frozen), wish banner assets dir (`wish_assets`), resource path resolution, defaults, 7 exportable table definitions, and SMTP host mappings.
+- `db.py`: Thread-safe SQLite WAL connection management, schema initialization & migrations, 3-tier backup/restore, and 7-table JSON export/import validation.
+- `repositories/`: Data-access layer split into `clients.py`, `settings.py`, `history.py`, `suggestions.py`, and `wishes.py`.
+- `services/`: Business logic split into `smtp_service.py` (pooled SMTP & dispatch task runner), `pdf_service.py` (pure `pymupdf` extraction, splitting, smart naming, and Remarks highlighting), and `wish_service.py` (recipient resolution, dry-run preview, batch dispatch, and scheduler tick).
+- `main.py`: FastAPI REST endpoints (`/api/*`, `/api/wishes/*`), `/ws/tasks` WebSocket broadcast channel, lifespan startup/shutdown (backup + wish scheduler loops), and static `frontend/dist` serving.
+- `launcher.py`: `EzBillApp` and `NativeAPI` desktop wrapper (`pywebview`, `pystray`, `--minimized`/`--background` silent tray startup, single-instance lock, capped `ezbill.log`).
 
 ### Frontend (`frontend/src/`)
 - `styles/`: Modular Aetheric stylesheets (`tokens.css`, `base-layout.css`, `components.css`) imported via `index.css`.
 - `utils/emailHelpers.js`: Email parsing, comma-segment helpers, and template interpolation.
 - `hooks/`: Shared `useRegistry.js` and debounced `useRecipientSuggestions.js` with `AbortController` cancellation.
 - `components/dispatch/`: `SmartAutocompleteInput.jsx` (full keyboard navigation), `GhostSuggestionsRow.jsx`, and `ClientPrompts.jsx`.
-- `components/`: `BillSender.jsx`, `PDFSplitter.jsx` (Document Studio), `CustomerRegistry.jsx`, `Settings.jsx`, `History.jsx`, `TaskMonitor.jsx`, `StatusToast.jsx`, and `ConfirmDialog.jsx`.
+- `components/wishes/`: `DueQuickSendPanel.jsx`, `CampaignsMilestonesPanel.jsx`, `TemplateStudioPanel.jsx`, `LogsPreferencesPanel.jsx`, and `WishPreviewModal.jsx`.
+- `components/`: `BillSender.jsx`, `PDFSplitter.jsx` (Document Studio), `Wishes.jsx`, `CustomerRegistry.jsx`, `Settings.jsx`, `History.jsx`, `TaskMonitor.jsx`, `StatusToast.jsx`, and `ConfirmDialog.jsx`.
 
 ### Verification Suite (`tests/`)
 - `conftest.py`, `test_repositories.py`, `test_settings_and_backup.py`, `test_pdf_service.py`, `test_api.py`: Focused `pytest` suite covering repositories, settings/backups, `pymupdf` PDF workflows, and FastAPI endpoints.
@@ -165,7 +173,21 @@ The backend serves REST endpoints under `http://127.0.0.1:8000/api` and WebSocke
 | `/api/open-folder` | `POST` | Open and select a generated file in Windows Explorer |
 | `/api/send-bill` | `POST` | Enqueue background SMTP dispatch with attachments |
 | `/api/test-connection` | `POST` | Verify SMTP credentials for a configured sender profile |
-| `/api/history` | `GET` | Fetch paginated dispatch history |
+| `/api/history` | `GET` | Fetch paginated dispatch history (optional `category` filter: `invoice`, `wish`, `milestone`) |
+| `/api/history/counts` | `GET` | Return dispatch history counts (`all`, `invoice`, `wish`, `milestone`) |
+| `/api/wishes/templates` | `GET` / `POST` | List or create wish email templates |
+| `/api/wishes/templates/{template_id}` | `PUT` / `DELETE` | Update or delete a wish email template |
+| `/api/wishes/campaigns` | `GET` / `POST` | List or create scheduled wish campaigns |
+| `/api/wishes/campaigns/{campaign_id}` | `PUT` / `DELETE` | Update or delete a scheduled wish campaign |
+| `/api/wishes/milestones` | `GET` | List Birthday / Anniversary milestone rules |
+| `/api/wishes/milestones/{rule_id}` | `PUT` | Update a milestone rule configuration |
+| `/api/wishes/due` | `GET` | List due wish campaigns and milestone rules for today/grace window |
+| `/api/wishes/due/snooze` | `POST` | Snooze a due campaign or milestone rule (`1–365` days) |
+| `/api/wishes/preview` | `POST` | Dry-run preview of eligible/skipped recipients, sample message, and daily cap headroom |
+| `/api/wishes/send-now` | `POST` | Enqueue background wish dispatch (returns `409` if source is already active) |
+| `/api/wishes/cancel/{task_id}` | `POST` | Request cooperative cancellation of an active wish batch |
+| `/api/wishes/logs` | `GET` | Fetch wish send logs (optional `limit` and `source_type` filters) |
+| `/api/wishes/attachments` | `POST` | Upload an image or PDF banner attachment for wish templates/campaigns |
 | `/ws/tasks` | `WS` | Real-time task progress stream (`task_id`, `progress`, `status`) |
 
 ---
