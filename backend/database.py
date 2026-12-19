@@ -880,17 +880,20 @@ def _sqlite_backup(src_path: str, dst_path: str):
 
 
 def checkpoint_wal():
-    """Flushes the WAL file back into the main database on graceful shutdown."""
+    """Flushes the WAL file back into the main database on graceful shutdown (non-blocking)."""
     with _db_lock:
         if not os.path.exists(DB_PATH):
             return
-        conn = _get_conn()
+        conn = None
         try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn = sqlite3.connect(DB_PATH, timeout=2.0)
+            conn.execute("PRAGMA busy_timeout=2000")
+            conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
         except Exception as e:
             print(f"[Database] WAL checkpoint warning: {e}")
         finally:
-            conn.close()
+            if conn:
+                conn.close()
 
 
 def trigger_continuous_backup():

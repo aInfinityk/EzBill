@@ -95,8 +95,10 @@ function App() {
     let lastErr = null;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4000);
       try {
-        const res = await fetch(`${API_BASE}/settings`);
+        const res = await fetch(`${API_BASE}/settings`, { signal: controller.signal });
         if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
         const data = await res.json();
         const normalized = normalizeSettings(data);
@@ -110,6 +112,8 @@ function App() {
         if (attempt < maxAttempts - 1) {
           await new Promise(resolve => setTimeout(resolve, Math.min(300 * (attempt + 1), 1000)));
         }
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 

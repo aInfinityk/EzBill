@@ -68,7 +68,7 @@
 
 ## 🐛 Bug Fixes & UI Polishing Completed ✅
 
-All 12 issues identified in audits & hardening sessions have been resolved and verified:
+All 15 issues identified in audits & hardening sessions have been resolved and verified:
 
 | # | Issue                                                                                                                                      | Location                                                                                                                                 | Status      |
 | - | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -84,6 +84,9 @@ All 12 issues identified in audits & hardening sessions have been resolved and v
 | 10 | **Document Studio persistence & temp cleanup**: Persisted rename/highlight/color/output_path via `PATCH /api/settings` + `localStorage`, isolated & cleaned up `process_pdf` temp directories | [PDFSplitter.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/PDFSplitter.jsx), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py) | ✅ Resolved |
 | 11 | **WAL-consistent backups, legacy migration & interval revert**: Switched backups/restore to SQLite `.backup()` under lock, fixed `"interval"` revert & legacy `"CommandCenter"` recovery/import | [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
 | 12 | **Event-loop responsiveness & UI hardening**: Offloaded blocking PDF/CSV/SMTP I/O, added `TabErrorBoundary`, lazy tab mounting, `AbortController`, memoized filters, immutable Settings state, and Light-mode control fixes | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx), [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx), [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx), [Settings.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/Settings.jsx), [History.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/History.jsx), [index.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/index.css) | ✅ Resolved |
+| 13 | **Off-screen window restore after minimize**: Ignored Windows minimized sentinel coords (`-32000, -32000`) in `_on_moved`/`_on_resized` and validated saved geometry against active virtual screen bounds on startup & tray wake | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
+| 14 | **Intermittent desktop app startup freeze**: Removed cross-thread `window.x`/`window.y` reads (`shown.wait(15)`) in `_on_resized`/`_on_open` in favor of locked `minimized`/`maximized`/`restored` event state, switched to persistent WebView2 profile (`private_mode=False`, `storage_path=%APPDATA%/EzBill/webview_cache`), guarded `uvicorn` logging under `--noconsole`, checked `/api/health` readiness, deferred tray startup until `shown` & close-to-tray hide, added capped `ezbill.log` diagnostics, non-blocking `PASSIVE` WAL checkpoint, and 4s fetch timeout | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py), [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx) | ✅ Resolved |
+| 15 | **`NativeAPI.window` JS-bridge recursion bomb (`EzBill (Not Responding)` on startup)**: Renamed `NativeAPI.window` → `NativeAPI._window` so `pywebview`'s `inject_pywebview()` stops recursively serializing the entire WinForms/WebView2 .NET object graph on startup (eliminated `RecursionError` floods and cross-thread `ICoreWebView2Controller` `E_NOINTERFACE` exceptions; exposed only `pick_folder` and `set_auto_start`) | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
 
 ---
 
@@ -109,11 +112,11 @@ All 12 issues identified in audits & hardening sessions have been resolved and v
 
 | Component          | File                                             | Size       |
 | ------------------ | ------------------------------------------------ | ---------- |
-| Backend API        | `backend/main.py`                              | 1053 lines |
-| Database Layer     | `backend/database.py`                          | 1113 lines |
-| Desktop Launcher   | `backend/launcher.py`                          | 320 lines  |
+| Backend API        | `backend/main.py`                              | 1056 lines |
+| Database Layer     | `backend/database.py`                          | 1116 lines |
+| Desktop Launcher   | `backend/launcher.py`                          | 602 lines  |
 | Design System      | `frontend/src/index.css`                       | 1526 lines |
-| App Shell          | `frontend/src/App.jsx`                         | 328 lines  |
+| App Shell          | `frontend/src/App.jsx`                         | 332 lines  |
 | Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 1553 lines |
 | Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 454 lines  |
 | Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 818 lines  |
@@ -125,4 +128,4 @@ All 12 issues identified in audits & hardening sessions have been resolved and v
 
 ---
 
-*Last updated: December 18, 2026*
+*Last updated: December 19, 2026*

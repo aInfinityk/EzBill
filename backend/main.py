@@ -65,8 +65,11 @@ settings_updated_event: Optional[asyncio.Event] = None
 
 def signal_settings_update():
     """Wakes up background tasks (like the backup loop) when settings change."""
-    if main_loop and settings_updated_event:
-        main_loop.call_soon_threadsafe(settings_updated_event.set)
+    if main_loop and settings_updated_event and not main_loop.is_closed():
+        try:
+            main_loop.call_soon_threadsafe(settings_updated_event.set)
+        except RuntimeError:
+            pass
 
 async def interval_backup_loop():
     """Background task to periodically back up the database based on settings."""
