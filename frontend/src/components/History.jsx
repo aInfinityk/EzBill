@@ -17,7 +17,7 @@ export default function History({ onStatus, isActive }) {
       setHistory(Array.isArray(data) ? data : []);
     } catch (err) {
       if (err.name === 'AbortError') return;
-      console.error("Failed to load history", err);
+      console.error('Failed to load history', err);
       onStatus?.('Failed to load dispatch history.', 'error');
     } finally {
       setLoading(false);
@@ -34,22 +34,23 @@ export default function History({ onStatus, isActive }) {
   const filteredHistory = useMemo(() => {
     const q = searchQuery.toLowerCase();
     if (!q) return history;
-    return history.filter(record =>
-      (record.recipient_name || '').toLowerCase().includes(q) ||
-      (record.recipient_email || '').toLowerCase().includes(q) ||
-      (record.template_name || '').toLowerCase().includes(q) ||
-      (record.status || '').toLowerCase().includes(q) ||
-      (record.file_names || '').toLowerCase().includes(q)
+    return history.filter(
+      (record) =>
+        (record.recipient_name || '').toLowerCase().includes(q) ||
+        (record.recipient_email || '').toLowerCase().includes(q) ||
+        (record.template_name || '').toLowerCase().includes(q) ||
+        (record.status || '').toLowerCase().includes(q) ||
+        (record.file_names || '').toLowerCase().includes(q)
     );
   }, [history, searchQuery]);
 
   const getStatusBadge = (status) => {
     const s = (status || '').toLowerCase();
     if (s.includes('fail') || s.includes('error')) {
-      return <span className="stat-chip" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.2)' }}>Failed</span>;
+      return <span className="stat-chip status-badge--danger">Failed</span>;
     }
     if (s.includes('success') || s.includes('sent')) {
-      return <span className="stat-chip" style={{ background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', borderColor: 'rgba(34, 197, 94, 0.2)' }}>Success</span>;
+      return <span className="stat-chip status-badge--success">Success</span>;
     }
     return <span className="stat-chip">{status || 'Unknown'}</span>;
   };
@@ -58,9 +59,11 @@ export default function History({ onStatus, isActive }) {
     if (!isoString) return 'Unknown';
     const date = new Date(isoString);
     if (Number.isNaN(date.getTime())) return 'Unknown';
-    return date.toLocaleString(undefined, { 
-      month: 'short', day: 'numeric', 
-      hour: '2-digit', minute: '2-digit' 
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     });
   };
 
@@ -73,19 +76,33 @@ export default function History({ onStatus, isActive }) {
 
       <div className="registry-toolbar">
         <div className="registry-search-wrap">
-          <span className="search-icon">🔍</span>
-          <input 
-            type="text" 
+          <span className="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="text"
             className="registry-search"
             placeholder="Search by client, email, or status..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search dispatch history"
           />
           {searchQuery && (
-            <button type="button" className="search-clear" onClick={() => setSearchQuery('')}>✖</button>
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+            >
+              ✖
+            </button>
           )}
         </div>
-        <button type="button" className="secondary-btn" onClick={() => fetchHistory()} disabled={loading} style={{ padding: '0.6rem 1rem' }}>
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={() => fetchHistory()}
+          disabled={loading}
+          style={{ padding: '0.6rem 1rem' }}
+        >
           {loading ? '⏳ Refreshing...' : '🔄 Refresh Log'}
         </button>
       </div>
@@ -119,21 +136,28 @@ export default function History({ onStatus, isActive }) {
                   <td className="registry-cell date-cell">{formatDate(record.dispatched_at)}</td>
                   <td className="registry-cell">
                     <div style={{ fontWeight: 500 }}>{record.recipient_name}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{record.recipient_email}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {record.recipient_email}
+                    </div>
                   </td>
-                  <td className="registry-cell">
-                    {getStatusBadge(record.status)}
-                  </td>
+                  <td className="registry-cell">{getStatusBadge(record.status)}</td>
                   <td className="registry-cell" style={{ maxWidth: '150px' }}>
-                    <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.8rem' }} title={record.file_names}>
+                    <div
+                      style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.8rem' }}
+                      title={record.file_names}
+                    >
                       {record.file_names || 'N/A'}
                     </div>
                   </td>
                   <td className="registry-cell">
                     {record.error_message ? (
-                      <span style={{ color: '#ef4444', fontSize: '0.85rem' }}>{record.error_message}</span>
+                      <span className="status-text-danger" style={{ fontSize: '0.85rem' }}>
+                        {record.error_message}
+                      </span>
                     ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Template: {record.template_name}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                        Template: {record.template_name}
+                      </span>
                     )}
                   </td>
                 </tr>

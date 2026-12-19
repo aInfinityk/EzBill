@@ -1,247 +1,157 @@
 # EzBill — Tally Bill Dispatch Automation
 
-> **EzBill v4.0** — Optimized for high-volume accounting workflows.
+> **EzBill v4.0** — Windows desktop invoice-dispatch automation engineered for high-volume Tally accounting workflows.
 
-EzBill is a professional desktop application that automates the dispatch of Tally-generated invoices via email. It features PDF splitting, smart renaming, SMTP pool management, customer registry, and a modern glassmorphism UI.
+EzBill streamlines email dispatch for Tally-exported PDF invoices with automated PDF splitting, smart `BuyerName - InvoiceNo.pdf` naming, left-column Remarks highlighting, pooled SMTP delivery, an inline SQLite Customer Registry, smart co-recipient & group suggestions, and a glassmorphic Aetheric desktop UI.
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
-### Core Capabilities
-- **CSV & PDF-Text Ledger Parsing**: Import contacts/ledgers via CSV or extract customer names directly from Tally-exported PDF invoices
-- **PDF Batch Splitter**: Split combined Tally PDFs into individual client files automatically
-- **SMTP Dispatch Core**: High-performance email delivery with connection pooling, health-checks, and auto-recycling
-- **Smart PDF Naming**: Auto-name split PDFs as `BuyerName - InvoiceNo.pdf`
-- **Multi-Sender Support**: Manage multiple company profiles and SMTP configurations
-- **Template Engine**: Dynamic email subject/body with `{name}` and `{company}` placeholders
-
-### Desktop Experience
-- **Native Windows App**: pywebview-based desktop window with system tray integration
-- **Single-Instance**: Prevents multiple instances via port binding
-- **Auto-Launch**: Native Windows Registry startup support
-- **Smart Window Persistence**: Saves size and position across launches
+### Core Dispatch & Automation
+- **PDF Buyer Extraction**: Extracts suggested recipient names directly from Tally-exported PDF invoices via `pymupdf` (`/api/analyze-pdf`).
+- **Smart Co-Recipient & Group Suggestions**: Gmail-style ghost suggestion pills under `To` and `CC` ranked across 4 tiers (`history_cc` → `client_email` → `client_cc` → `group_peer` → `domain_peer`, excluding public email domains), plus keyboard-navigable `SmartAutocompleteInput` and comma-aware multi-recipient CC autocomplete with one-click **Add all from Group**.
+- **Interactive Client Update Prompt**: Detects Email, Phone, Group, or CC changes for existing Registry clients during dispatch and offers selective updates (Append / Replace / Skip for CC lists).
+- **SMTP Connection Pool**: Thread-safe `SMTPPoolManager` with `NOOP` health checks, automatic STARTTLS (`587`) / SSL (`465`) fallback, and auto-recycling after 50 emails or 5 minutes idle.
+- **Multi-Sender & Template Engine**: Manage multiple company sender profiles and assign `{name}` / `{company}` email templates per sender.
 
 ### Document Studio
-- **Auto-Split & Rename**: One-click PDF processing
-- **Remarks Highlighter**: 6 color presets + custom color picker with live preview
-- **PDF Toolkit**: Integrated document manipulation tools
+- **Auto-Split & Smart Rename**: Splits multi-page Tally PDFs and names files as `BuyerName - InvoiceNo.pdf` (`pymupdf`-powered), bundling outputs into timestamped `.zip` archives.
+- **Remarks Highlighter**: Highlights remarks vertically between `"Remarks:"` and `"Company's PAN"` while constraining horizontally to the left column so adjacent bank details are never touched; includes 6 color presets, a custom color picker, and live preview.
+- **Settings Persistence**: Persists Auto-Rename, Remarks Highlighter toggle, highlight color, and Document Studio output folder via `PATCH /api/settings` and local state, while isolating and cleaning temporary job folders.
 
-### Data Management
-- **SQLite Registry**: Persistent customer metadata with WAL mode
-- **Interactive CSV Import**: 2-step workflow with duplicate detection and conflict resolution
-- **Inline Editing**: Spreadsheet-like editing of client records
-- **3-Tier Backup System**:
-  - Continuous auto-backup before every database write
-  - Configurable interval backups (15m, 30m, 1h, 6h, 24h)
-  - Pre-import checkpoint snapshots
-- **Batch Operations**: Bulk delete, CSV export, confirmation dialogs
+### Customer Registry & 3-Tier Backups
+- **SQLite Registry (WAL Mode)**: Stores client records (`name`, `email`, `cc`, `phone`, `group_of`) and dispatch history under `%APPDATA%\EzBill\app_data.db` in packaged builds.
+- **2-Step CSV Import**: Analyze → Preview → Execute workflow with header aliasing, missing-name fallback, duplicate detection, and conflict resolution.
+- **Inline Editing & Batch Actions**: Spreadsheet-like inline editing, batch delete with glass `<ConfirmDialog />` guards, and selected CSV export.
+- **3-Tier Backup & Revert**:
+  - **Continuous**: Automatic SQLite `.backup()` snapshot before write operations.
+  - **Interval**: Reactive `asyncio.Event`-driven periodic backups (`15m`, `30m`, `1h`, `6h`, `24h`, or custom).
+  - **Pre-Import**: Automatic checkpoint before CSV or JSON imports, plus selective JSON export/import (`EzBill_Backup_*.json`) and one-click revert.
 
-### Modern UI/UX
-- **Glassmorphism Design**: Premium dark + light themes with CSS variables
-- **Real-time Task Monitor**: WebSocket-connected progress cards with animations
-- **Status Toasts**: Floating notifications with auto-dismiss
-- **Dark/Light Theme Toggle**: Full theme system
-- **Easter Egg**: 7 clicks on logo → "Made by aInfinityk" reveal
+### Desktop Experience & Aetheric UI
+- **Native Windows Shell**: `pywebview` window + `pystray` system tray (close-to-tray), single-instance port lock (`42069`), auto-port discovery (`8000–8050`), persisted window geometry, and Windows Registry auto-start toggle.
+- **Aetheric Dark & Light Themes**: Modular CSS custom properties (`tokens.css`, `base-layout.css`, `components.css`) with high-contrast Light Mode, `prefers-reduced-motion` support, real-time WebSocket task cards, floating status toasts, and the 7-click logo Easter Egg (`Made by aInfinityk`).
 
 ---
 
-### Tech Stack
+## 🏗️ Architecture Overview
 
-**Backend**
-- Python FastAPI
-- SQLite (WAL mode)
-- PyPDF2 / PyMuPDF
-- SMTP with connection pooling
-- WebSockets for real-time updates
+### Backend (`backend/`)
+- `config.py`: App directory (`%APPDATA%\EzBill` when frozen), resource path resolution, defaults, and SMTP host mappings.
+- `db.py`: Thread-safe SQLite WAL connection management, schema initialization, 3-tier backup/restore, and JSON export/import validation.
+- `repositories/`: Data-access layer split into `clients.py`, `settings.py`, `history.py`, and `suggestions.py`.
+- `services/`: Business logic split into `smtp_service.py` (pooled SMTP & dispatch task runner) and `pdf_service.py` (pure `pymupdf` extraction, splitting, smart naming, and Remarks highlighting).
+- `main.py`: FastAPI REST endpoints, `/ws/tasks` WebSocket broadcast channel, lifespan startup/shutdown, and static `frontend/dist` serving.
+- `launcher.py`: `EzBillApp` and `NativeAPI` desktop wrapper (`pywebview`, `pystray`, single-instance lock, capped `ezbill.log`).
 
-**Frontend**
-- React 19
-- Vite
-- CSS Custom Properties (Glassmorphism)
+### Frontend (`frontend/src/`)
+- `styles/`: Modular Aetheric stylesheets (`tokens.css`, `base-layout.css`, `components.css`) imported via `index.css`.
+- `utils/emailHelpers.js`: Email parsing, comma-segment helpers, and template interpolation.
+- `hooks/`: Shared `useRegistry.js` and debounced `useRecipientSuggestions.js` with `AbortController` cancellation.
+- `components/dispatch/`: `SmartAutocompleteInput.jsx` (full keyboard navigation), `GhostSuggestionsRow.jsx`, and `ClientPrompts.jsx`.
+- `components/`: `BillSender.jsx`, `PDFSplitter.jsx` (Document Studio), `CustomerRegistry.jsx`, `Settings.jsx`, `History.jsx`, `TaskMonitor.jsx`, `StatusToast.jsx`, and `ConfirmDialog.jsx`.
 
-**Desktop**
-- pywebview (native window)
-- pystray (system tray)
-- PyInstaller (bundling)
-- Inno Setup (Windows installer)
+### Verification Suite (`tests/`)
+- `conftest.py`, `test_repositories.py`, `test_settings_and_backup.py`, `test_pdf_service.py`, `test_api.py`: Focused `pytest` suite covering repositories, settings/backups, `pymupdf` PDF workflows, and FastAPI endpoints.
 
 ---
 
 ## 🚀 Quick Start
 
-### Development Mode
+### Prerequisites
+- **Python 3.11+**
+- **Node.js 20+** (Node 22 recommended)
+- **Inno Setup 6** (optional, only required to compile `EzBill_Setup.exe`)
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/aInfinityk/EzBill.git
-   cd EzBill
-   ```
+### Windows One-Command Launch
+```bat
+:: Normal start (creates venv and installs/builds only if missing)
+start.bat
 
-2. **Run the application**
-   ```bash
-   # Windows
-   start.bat
+:: Force reinstall Python & Node dependencies and rebuild frontend
+start.bat --setup
+```
 
-   # Manual (cross-platform)
-   # Terminal 1 - Backend
-   cd backend
-   python -m venv venv
-   venv\Scripts\activate  # Windows
-   # source venv/bin/activate  # Linux/Mac
-   pip install -r requirements.txt
-   python -m uvicorn main:app --host 127.0.0.1 --port 8000
+### Manual Development Setup
+```bash
+# 1. Clone the repository
+git clone https://github.com/aInfinityk/EzBill.git
+cd EzBill
 
-   # Terminal 2 - Frontend (if not building)
-   cd frontend
-   npm install
-   npm run dev
-   ```
+# 2. Backend
+cd backend
+python -m venv venv
+venv\Scripts\activate        # Windows (source venv/bin/activate on Linux/macOS)
+pip install -r requirements.txt
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 
-3. **Access the application**
-   - Open browser to `http://127.0.0.1:8000`
+# 3. Frontend (in a second terminal)
+cd frontend
+npm install
+npm run dev
+```
+Open `http://127.0.0.1:8000` (production bundle served by FastAPI) or the Vite dev URL printed by `npm run dev`.
 
-### Production Build
+### Verification & Linting
+```bash
+# Backend compile, Ruff lint, and unit tests
+pip install -r backend/requirements.txt pytest ruff httpx
+python -m compileall -q backend tests Installer/build.py
+ruff check backend tests Installer/build.py
+pytest -v
 
-1. **Build the installer**
-   ```bash
-   python Installer/build.py
-   ```
+# Frontend lint and production build
+cd frontend
+npm run lint
+npm run build
+```
 
-2. **Requirements**
-   - Node.js (for frontend build)
-   - Python 3.8+ with virtual environment
-   - Inno Setup 6 (optional, for `.exe` installer)
+### Production Build (`EzBill.exe` & `EzBill_Setup.exe`)
+```bash
+# Always rebuilds frontend/dist before bundling via PyInstaller + Inno Setup
+python Installer/build.py
 
-3. **Output**
-   - `Installer/output/EzBill.exe` — Standalone executable
-   - `Installer/output/EzBill_Setup.exe` — Professional Windows installer (requires Inno Setup)
-
----
-
-## ⚙️ Configuration
-
-### SMTP Settings
-Configure multiple sender profiles in the Settings panel:
-- SMTP Host & Port
-- Username & App Password
-- Sender Name & Email
-- Company-specific templates
-
-### Backup Settings
-- **Continuous**: Auto-backup before every database write
-- **Interval**: 15m, 30m, 1h, 6h, 24h, or custom
-- **Pre-Import**: Automatic checkpoint before CSV imports
-
-### PDF Processing
-- **Auto-Split**: Enable/disable automatic PDF splitting
-- **Auto-Rename**: Use Tally Buyer field for naming
-- **Remarks Highlighter**: Configure colors and output folder
+# Reuse an already-built frontend/dist (fails fast if frontend/dist is missing)
+python Installer/build.py --skip-frontend
+```
+Outputs are written to `Installer/output/EzBill.exe` and `Installer/output/EzBill_Setup.exe`.
 
 ---
 
 ## 🔧 API Endpoints
 
-The backend exposes REST APIs at `http://127.0.0.1:8000/api`:
+The backend serves REST endpoints under `http://127.0.0.1:8000/api` and WebSocket updates at `/ws/tasks`:
 
 | Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/settings` | GET/POST | System configuration |
-| `/senders` | GET/POST/DELETE | Email sender profiles |
-| `/templates` | GET/POST/DELETE | Email templates |
-| `/clients` | GET/POST/PUT/DELETE | Customer registry |
-| `/import/analyze` | POST | CSV import analysis |
-| `/import/execute` | POST | Execute CSV import |
-| `/dispatch` | POST | Send emails with PDFs |
-| `/split-pdf` | POST | Split combined PDF |
-| `/history` | GET | Dispatch log history |
-| `/backup` | POST | Trigger manual backup |
-| `/revert-db` | POST | Restore from backup |
-
-WebSocket: `/ws` — Real-time task progress updates
-
----
-
-## 🛠️ Development
-
-### Backend Development
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
-pip install -r requirements.txt
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
-```
-
-### Frontend Development
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-### Building for Production
-```bash
-# Build frontend
-cd frontend
-npm run build
-
-# Bundle with PyInstaller
-cd ..
-python Installer/build.py
-```
+| --- | --- | --- |
+| `/api/health` | `GET` | Server health and version status |
+| `/api/settings` | `GET` / `POST` / `PATCH` | Read, replace, or partially update settings & Document Studio preferences |
+| `/api/registry` | `GET` / `POST` | List all clients or add single/batch clients |
+| `/api/registry/{client_id}` | `PUT` / `DELETE` | Update or delete a single client |
+| `/api/registry/batch-delete` | `POST` | Delete multiple clients by ID list |
+| `/api/registry/import-csv/analyze` | `POST` | Parse CSV upload and detect duplicates / missing names |
+| `/api/registry/import-csv/execute` | `POST` | Commit analyzed CSV creates and updates |
+| `/api/recipient-suggestions` | `GET` | 4-tier smart co-recipient and recent recipient suggestions |
+| `/api/database/backups` | `GET` | List metadata for continuous, interval, and pre-import backups |
+| `/api/database/export` | `POST` | Export selected tables to `EzBill_Backup_*.json` |
+| `/api/database/import` | `POST` | Validate and import a JSON backup (`overwrite`, `append_skip`, `append_update`) |
+| `/api/database/revert` | `POST` | Restore database from `pre_import`, `continuous`, or `interval` backup |
+| `/api/analyze-pdf` | `POST` | Extract suggested buyer name from a PDF invoice |
+| `/api/process-pdf` | `POST` | Split, smart-rename, highlight remarks, and archive PDFs to `.zip` |
+| `/api/open-folder` | `POST` | Open and select a generated file in Windows Explorer |
+| `/api/send-bill` | `POST` | Enqueue background SMTP dispatch with attachments |
+| `/api/test-connection` | `POST` | Verify SMTP credentials for a configured sender profile |
+| `/api/history` | `GET` | Fetch paginated dispatch history |
+| `/ws/tasks` | `WS` | Real-time task progress stream (`task_id`, `progress`, `status`) |
 
 ---
 
-## 📋 Roadmap
+## 📋 Roadmap & Security
 
-### Completed ✅
-- Phase 1: Core Invoicing Engine
-- Phase 2: Professional Automation
-- Phase 3: Desktop Migration
-- Phase 4: UX & Aesthetics
-- Phase 5: Hardening & Tooling
-
-### Future Considerations
-- Gmail OAuth2 Integration
-- Live Tally XML Fetching
-- Advanced Analytics Dashboard
-- Pagination for large datasets
-- Retry Queue for failed dispatches
-- Email Scheduling
-- Attachment Preview
-
-See [ROADMAP.md](ROADMAP.md) for detailed planning.
-
----
-
-## 🐛 Troubleshooting
-
-### Common Issues
-
-**Port already in use**
-```bash
-# Kill process on port 8000 (Windows)
-netstat -ano | findstr :8000
-taskkill /PID <PID> /F
-```
-
-**Frontend not loading**
-```bash
-cd frontend
-npm run build
-```
-
-**Missing Python dependencies**
-```bash
-cd backend
-pip install -r requirements.txt
-```
-
-**Inno Setup not found**
-- Download from: https://jrsoftware.org/isdl.php
-- Install with default settings
-- Re-run `python Installer/build.py`
+- See [ROADMAP.md](ROADMAP.md) for completed phases, locked product decisions, and upcoming priorities (Gmail OAuth2 integration, deferred Tally XML browsing).
+- See [CHANGELOG.md](CHANGELOG.md) for release history.
+- See [SECURITY.md](SECURITY.md) for vulnerability reporting and credential-rotation guidance.
 
 ---
 
@@ -249,19 +159,16 @@ pip install -r requirements.txt
 
 **Made by aInfinityk**
 
-Special thanks to the open-source community for:
-- FastAPI
-- React
-- PyPDF2 / PyMuPDF
-- pywebview
-- Inno Setup
-
----
-
-*Last updated: December 2026*
+Built with:
+- FastAPI & Uvicorn
+- React & Vite
+- PyMuPDF (`pymupdf`)
+- pywebview & pystray
+- PyInstaller & Inno Setup
 
 ---
 
 ## License
+
 Copyright (c) 2026 Chirag Kumar. All Rights Reserved.
 This project is proprietary and confidential. Unauthorized copying, distribution, or usage is strictly prohibited.

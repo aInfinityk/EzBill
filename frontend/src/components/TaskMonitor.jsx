@@ -31,17 +31,16 @@ export default function TaskMonitor() {
           const data = JSON.parse(event.data);
           const { task_id, progress, status } = data;
 
-          setTasks(prev => ({
+          setTasks((prev) => ({
             ...prev,
             [task_id]: {
               progress,
               status,
               date: prev[task_id]?.date || Date.now(),
-              lastUpdate: Date.now()
-            }
+              lastUpdate: Date.now(),
+            },
           }));
 
-          // Auto-cleanup completed/failed tasks after 12 seconds (outside state updater)
           if (progress === 100 || progress === -1) {
             if (cleanupTimersRef.current[task_id]) {
               clearTimeout(cleanupTimersRef.current[task_id]);
@@ -49,7 +48,7 @@ export default function TaskMonitor() {
             cleanupTimersRef.current[task_id] = setTimeout(() => {
               delete cleanupTimersRef.current[task_id];
               if (!isUnmounted) {
-                setTasks(p => {
+                setTasks((p) => {
                   const copy = { ...p };
                   delete copy[task_id];
                   return copy;
@@ -58,7 +57,7 @@ export default function TaskMonitor() {
             }, 12000);
           }
         } catch (err) {
-          console.error("Task Monitor: Failed to parse sync message.", err);
+          console.error('Task Monitor: Failed to parse sync message.', err);
         }
       };
 
@@ -100,7 +99,7 @@ export default function TaskMonitor() {
       clearTimeout(cleanupTimersRef.current[id]);
       delete cleanupTimersRef.current[id];
     }
-    setTasks(prev => {
+    setTasks((prev) => {
       const copy = { ...prev };
       delete copy[id];
       return copy;
@@ -112,7 +111,16 @@ export default function TaskMonitor() {
   if (taskList.length === 0) {
     if (!connected) {
       return (
-        <div style={{ position: 'fixed', bottom: '1rem', right: '1rem', opacity: 0.45, fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '1rem',
+            right: '1rem',
+            opacity: 0.55,
+            fontSize: '0.68rem',
+            color: 'var(--text-muted)',
+          }}
+        >
           Connecting...
         </div>
       );
@@ -121,7 +129,7 @@ export default function TaskMonitor() {
   }
 
   return (
-    <div className="task-monitor-container">
+    <div className="task-monitor-container" aria-live="polite">
       {taskList.map(([id, task]) => {
         const isError = task.progress === -1;
         const isSuccess = task.progress === 100;
@@ -140,18 +148,16 @@ export default function TaskMonitor() {
             </button>
             <div className="task-info">
               <span className="task-status">
-                {isError ? "Task Failed" : (isSuccess ? "Process Complete" : task.status)}
+                {isError ? 'Task Failed' : isSuccess ? 'Process Complete' : task.status}
               </span>
-              <span className="task-percent">
-                {isError ? 'Error' : `${task.progress}%`}
-              </span>
+              <span className="task-percent">{isError ? 'Error' : `${task.progress}%`}</span>
             </div>
 
             <div className="progress-container">
               <div
                 className={`progress-bar ${isError ? 'error' : ''} ${isSuccess ? 'success' : 'animate-pulse'}`}
                 style={{ width: `${Math.max(0, task.progress)}%` }}
-              ></div>
+              />
             </div>
 
             {!isSuccess && !isError && (
@@ -161,7 +167,7 @@ export default function TaskMonitor() {
             )}
 
             {isError && (
-              <div style={{ marginTop: '0.5rem', fontSize: '0.7rem', color: '#f87171' }}>
+              <div className="status-text-danger" style={{ marginTop: '0.5rem', fontSize: '0.7rem' }}>
                 {task.status}
               </div>
             )}

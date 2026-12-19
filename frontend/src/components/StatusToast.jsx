@@ -2,8 +2,8 @@
 import { useEffect } from 'react';
 
 /**
- * Modern floating status notification with circular loader / icons.
- * types: 'loading', 'success', 'error'
+ * Floating status notification with circular loader / icons.
+ * types: 'loading', 'success', 'error', 'info'
  */
 export default function StatusToast({ status, onClear }) {
   const { message, type } = status;
@@ -20,28 +20,44 @@ export default function StatusToast({ status, onClear }) {
   const getIcon = () => {
     switch (type) {
       case 'loading':
-        return <div className="spinner"></div>;
+        return <div className="spinner" aria-hidden="true" />;
       case 'success':
-        return <span className="success-icon-anim" style={{ color: '#34d399', fontSize: '1.2rem' }}>✔</span>;
+        return (
+          <span className="success-icon-anim status-text-success" style={{ fontSize: '1.2rem' }} aria-hidden="true">
+            ✔
+          </span>
+        );
       case 'error':
-        return <span style={{ color: '#f87171', fontSize: '1.2rem', fontWeight: 'bold' }}>!</span>;
+        return (
+          <span className="status-text-danger" style={{ fontSize: '1.2rem', fontWeight: 'bold' }} aria-hidden="true">
+            !
+          </span>
+        );
       default:
         return null;
     }
   };
 
   return (
-    <div className="status-toast animate-fade-in">
+    <div
+      className="status-toast animate-fade-in"
+      role={type === 'error' ? 'alert' : 'status'}
+      aria-live={type === 'error' ? 'assertive' : 'polite'}
+    >
       {getIcon()}
       <div className="toast-message">
-        {type === 'error' && <span style={{ color: '#f87171', marginRight: '0.5rem' }}>Error:</span>}
+        {type === 'error' && (
+          <span className="status-text-danger" style={{ marginRight: '0.5rem' }}>
+            Error:
+          </span>
+        )}
         {message}
       </div>
       {type !== 'loading' && (
-        <button 
+        <button
           type="button"
-          className="icon-btn" 
-          style={{ marginLeft: '0.5rem', fontSize: '0.8rem' }} 
+          className="icon-btn"
+          style={{ marginLeft: '0.5rem', fontSize: '0.8rem' }}
           onClick={onClear}
           aria-label="Dismiss notification"
           title="Dismiss"

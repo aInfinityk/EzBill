@@ -28,8 +28,12 @@ class TabErrorBoundary extends Component {
     if (this.state.hasError) {
       return (
         <div className="glass-panel no-pop" style={{ padding: '2rem', textAlign: 'center', marginTop: '2rem' }}>
-          <h3 style={{ color: '#f87171', marginBottom: '0.5rem' }}>Something went wrong in {this.props.tabName}</h3>
-          <p className="text-muted" style={{ fontSize: '0.85rem', marginBottom: '1.25rem' }}>{this.state.errorMessage}</p>
+          <h3 className="status-text-danger" style={{ marginBottom: '0.5rem' }}>
+            Something went wrong in {this.props.tabName}
+          </h3>
+          <p className="text-muted" style={{ fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+            {this.state.errorMessage}
+          </p>
           <button
             type="button"
             className="primary-btn"
@@ -52,9 +56,9 @@ function normalizeSettings(data) {
     normalized.master_bill_types = Array.isArray(normalized.bill_types) ? normalized.bill_types : [];
   }
   normalized.senders = Array.isArray(normalized.senders)
-    ? normalized.senders.map(s => ({
+    ? normalized.senders.map((s) => ({
         ...s,
-        assigned_template_ids: Array.isArray(s.assigned_template_ids) ? s.assigned_template_ids : []
+        assigned_template_ids: Array.isArray(s.assigned_template_ids) ? s.assigned_template_ids : [],
       }))
     : [];
   return normalized;
@@ -78,11 +82,11 @@ function App() {
     localStorage.setItem('theme', theme);
   }, [theme]);
 
-  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   const selectTab = useCallback((tab) => {
     setActiveTab(tab);
-    setVisitedTabs(prev => {
+    setVisitedTabs((prev) => {
       if (prev.has(tab)) return prev;
       const next = new Set(prev);
       next.add(tab);
@@ -110,22 +114,21 @@ function App() {
       } catch (err) {
         lastErr = err;
         if (attempt < maxAttempts - 1) {
-          await new Promise(resolve => setTimeout(resolve, Math.min(300 * (attempt + 1), 1000)));
+          await new Promise((resolve) => setTimeout(resolve, Math.min(300 * (attempt + 1), 1000)));
         }
       } finally {
         clearTimeout(timeoutId);
       }
     }
 
-    console.error("Critical: Failed to sync system configuration.", lastErr);
+    console.error('Critical: Failed to sync system configuration.', lastErr);
     setLoadError(lastErr?.message || 'Unable to connect to EzBill backend.');
     if (isInitial) setIsAppLoaded(true);
     return null;
   }, []);
 
   const patchSettings = useCallback(async (partialUpdates) => {
-    // Optimistically update local state so UI responds instantly
-    setSettings(prev => (prev ? normalizeSettings({ ...prev, ...partialUpdates }) : prev));
+    setSettings((prev) => (prev ? normalizeSettings({ ...prev, ...partialUpdates }) : prev));
     try {
       const res = await fetch(`${API_BASE}/settings`, {
         method: 'PATCH',
@@ -139,7 +142,7 @@ function App() {
       }
       return true;
     } catch (err) {
-      console.error("Failed to patch settings:", err);
+      console.error('Failed to patch settings:', err);
       return false;
     }
   }, []);
@@ -156,7 +159,7 @@ function App() {
   }, [showEgg]);
 
   const handleLogoClick = () => {
-    setLogoClicks(prev => {
+    setLogoClicks((prev) => {
       if (prev + 1 >= 7) {
         setShowEgg(true);
         return 0;
@@ -173,25 +176,9 @@ function App() {
 
   if (!isAppLoaded) {
     return (
-      <div style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        height: '100vh', width: '100vw', background: 'var(--bg-darker)', color: 'var(--primary)',
-        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-      }}>
-        <div style={{
-          width: '60px', height: '60px', border: '4px solid var(--glass-border)',
-          borderTopColor: 'var(--primary)', borderRadius: '50%',
-          animation: 'spin 1s linear infinite'
-        }} />
-        <h2 style={{ marginTop: '2rem', animation: 'pulse 2s infinite ease-in-out', fontWeight: 600, letterSpacing: '1px' }}>
-          EzBill is Initializing...
-        </h2>
-        <style>
-          {`
-            @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-            @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-          `}
-        </style>
+      <div className="app-splash">
+        <div className="app-splash-spinner" />
+        <h2 className="app-splash-title">EzBill is Initializing...</h2>
       </div>
     );
   }
@@ -202,17 +189,28 @@ function App() {
 
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="logo" onClick={handleLogoClick} style={{ cursor: 'pointer', userSelect: 'none' }}>
-          {showEgg ? (
-            <span className="easter-egg-text" style={{ display: 'inline-block', animation: 'fadeInDown 0.4s ease', color: 'var(--primary)', textShadow: '0 0 12px var(--primary)', whiteSpace: 'nowrap', fontSize: '1.2rem' }}>Made by aInfinityk</span>
+          {sidebarCollapsed ? (
+            <>
+              <span className="logo-mark">E</span>
+              {showEgg && <span className="easter-egg-text">Made by aInfinityk</span>}
+            </>
+          ) : showEgg ? (
+            <span className="easter-egg-text">Made by aInfinityk</span>
           ) : (
-            <span>{sidebarCollapsed ? 'E' : 'EzBill'}</span>
+            <span className="logo-mark">EzBill</span>
           )}
         </div>
 
-        <button type="button" className="theme-toggle" onClick={toggleTheme} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
+        <button
+          type="button"
+          className="theme-toggle"
+          onClick={toggleTheme}
+          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+        >
           {theme === 'dark' ? '☀️' : '🌙'}
         </button>
-        
+
         <button
           type="button"
           className="collapse-toggle"
@@ -223,49 +221,49 @@ function App() {
           {sidebarCollapsed ? '→' : '←'}
         </button>
 
-        <nav className="nav-links">
-          <button 
+        <nav className="nav-links" aria-label="Primary navigation">
+          <button
             type="button"
             className={`nav-btn ${activeTab === 'send' ? 'active' : ''}`}
             onClick={() => selectTab('send')}
           >
-            <span>✉️</span>
+            <span aria-hidden="true">✉️</span>
             <span className="nav-label">Dispatch</span>
           </button>
-          
-          <button 
+
+          <button
             type="button"
             className={`nav-btn ${activeTab === 'registry' ? 'active' : ''}`}
             onClick={() => selectTab('registry')}
           >
-            <span>📋</span>
+            <span aria-hidden="true">📋</span>
             <span className="nav-label">Registry</span>
           </button>
 
-          <button 
+          <button
             type="button"
             className={`nav-btn ${activeTab === 'split' ? 'active' : ''}`}
             onClick={() => selectTab('split')}
           >
-            <span>🛠️</span>
+            <span aria-hidden="true">🛠️</span>
             <span className="nav-label">PDF Studio</span>
           </button>
-          
-          <button 
+
+          <button
             type="button"
             className={`nav-btn ${activeTab === 'history' ? 'active' : ''}`}
             onClick={() => selectTab('history')}
           >
-            <span>📜</span>
+            <span aria-hidden="true">📜</span>
             <span className="nav-label">History</span>
           </button>
-          
-          <button 
+
+          <button
             type="button"
             className={`nav-btn ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => selectTab('settings')}
           >
-            <span>⚙️</span>
+            <span aria-hidden="true">⚙️</span>
             <span className="nav-label">Settings</span>
           </button>
         </nav>
@@ -273,12 +271,27 @@ function App() {
 
       <main className="main-content">
         {loadError && !settings && (
-          <div className="glass-panel no-pop" style={{ padding: '1.25rem', marginBottom: '1.25rem', borderColor: 'rgba(248, 113, 113, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+          <div
+            className="glass-panel no-pop"
+            style={{
+              padding: '1.25rem',
+              marginBottom: '1.25rem',
+              borderColor: 'var(--status-danger-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '1rem',
+            }}
+          >
             <div>
-              <strong style={{ color: '#f87171' }}>Backend Connection Issue</strong>
-              <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>{loadError}</p>
+              <strong className="status-text-danger">Backend Connection Issue</strong>
+              <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
+                {loadError}
+              </p>
             </div>
-            <button type="button" className="secondary-btn" onClick={() => fetchSettings(false)}>Retry</button>
+            <button type="button" className="secondary-btn" onClick={() => fetchSettings(false)}>
+              Retry
+            </button>
           </div>
         )}
 
@@ -298,7 +311,7 @@ function App() {
             </TabErrorBoundary>
           </div>
         )}
-        
+
         {visitedTabs.has('split') && (
           <div style={{ display: activeTab === 'split' ? 'block' : 'none' }}>
             <TabErrorBoundary tabName="Document Studio">
@@ -306,7 +319,7 @@ function App() {
             </TabErrorBoundary>
           </div>
         )}
-        
+
         {visitedTabs.has('history') && (
           <div style={{ display: activeTab === 'history' ? 'block' : 'none' }}>
             <TabErrorBoundary tabName="History">
@@ -314,7 +327,7 @@ function App() {
             </TabErrorBoundary>
           </div>
         )}
-        
+
         {visitedTabs.has('settings') && (
           <div style={{ display: activeTab === 'settings' ? 'block' : 'none' }}>
             <TabErrorBoundary tabName="Settings">
@@ -322,7 +335,7 @@ function App() {
             </TabErrorBoundary>
           </div>
         )}
-        
+
         <TaskMonitor />
       </main>
     </div>

@@ -1,24 +1,26 @@
+# Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 """
 build.py — EzBill Build System
 
 Orchestrates the entire build pipeline:
-  1. Builds the React frontend (if needed)
+  1. Builds the React frontend (unless --skip-frontend is passed)
   2. Bundles everything into a standalone .exe via PyInstaller
   3. Compiles a Windows Installer via Inno Setup (if available)
 
 Usage:
     cd <project_root>
-    python Installer/build.py
+    python Installer/build.py [--skip-frontend]
 
 Output:
     Installer/output/EzBill.exe          — Standalone app
     Installer/output/EzBill_Setup.exe    — Windows Installer (if Inno Setup is installed)
 """
 
+import argparse
 import os
-import sys
 import shutil
 import subprocess
+import sys
 
 # --- Configuration ---
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,14 +47,18 @@ def run(cmd, cwd=None, label=""):
         sys.exit(1)
 
 
-def step_frontend():
+def step_frontend(skip_frontend: bool = False):
     """Step 1: Build the React frontend."""
     print("\n==============================================")
     print("  Step 1/3 - Building Frontend")
     print("==============================================")
 
-    if os.path.exists(FRONTEND_DIST):
-        print("  [OK] frontend/dist already exists, skipping. (Delete it to force rebuild)")
+    if skip_frontend:
+        if not os.path.isdir(FRONTEND_DIST) or not os.path.isfile(os.path.join(FRONTEND_DIST, "index.html")):
+            print(f"  [FAIL] --skip-frontend was specified, but '{FRONTEND_DIST}' does not exist or is incomplete.")
+            print("  [INFO] Run 'cd frontend && npm run build' or omit --skip-frontend.")
+            sys.exit(1)
+        print("  [OK] --skip-frontend specified; reusing existing frontend/dist.")
         return
 
     if not os.path.exists(os.path.join(FRONTEND_DIR, "node_modules")):
@@ -87,9 +93,7 @@ def step_pyinstaller():
     python_cmd = f'"{venv_python}"' if os.path.exists(venv_python) else "python"
 
     hidden_imports = [
-        '--hidden-import="fitz"',
         '--hidden-import="pymupdf"',
-        '--hidden-import="PyPDF2"',
     ]
 
     cmd = " ".join([
@@ -151,7 +155,7 @@ def step_inno_setup():
         print("    1. Download Inno Setup 6 from: https://jrsoftware.org/isdl.php")
         print("    2. Install it (default path is fine)")
         print("    3. Re-run this build script")
-        print(f"\n  Your standalone app is still available at:")
+        print("\n  Your standalone app is still available at:")
         print(f"    Installer/output/{APP_NAME}.exe")
         return
 
@@ -159,7 +163,19 @@ def step_inno_setup():
     print(f"  [OK] Installer created at: Installer/output/{APP_NAME}_Setup.exe")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="EzBill Windows desktop build pipeline.")
+    parser.add_argument(
+        "--skip-frontend",
+        action="store_true",
+        help="Reuse an existing frontend/dist bundle instead of running npm run build.",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
+
     print("=" * 46)
     print("   EzBill - Build System")
     print("=" * 46)
@@ -172,14 +188,13 @@ def main():
         print(f"[FAIL] Icon not found: {ICON_ICO}")
         sys.exit(1)
 
-    step_frontend()
+    step_frontend(skip_frontend=args.skip_frontend)
     step_pyinstaller()
     step_inno_setup()
 
     print("\n" + "=" * 46)
     print("   Build Complete!")
     print("=" * 46)
-    exe_path = os.path.join(OUTPUT_DIR, f"{APP_NAME}.exe")
     setup_path = os.path.join(OUTPUT_DIR, f"{APP_NAME}_Setup.exe")
     print(f"\n  Standalone App : Installer/output/{APP_NAME}.exe")
     if os.path.exists(setup_path):

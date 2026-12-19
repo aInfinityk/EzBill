@@ -16,9 +16,13 @@ This directory contains the tools necessary to build and package EzBill into a s
    ```bash
    python Installer/build.py
    ```
+   To reuse an existing `frontend/dist` bundle without rebuilding it, pass `--skip-frontend` (fails fast if `frontend/dist` does not exist):
+   ```bash
+   python Installer/build.py --skip-frontend
+   ```
 
 The script performs the following steps:
-1. **Frontend Build**: Runs `npm run build` to compile the React frontend (if not already built).
+1. **Frontend Build**: Runs `npm run build` to rebuild `frontend/dist` by default (or reuses an existing `frontend/dist` bundle when `--skip-frontend` is passed).
 2. **PyInstaller Bundle**: Bundles the Python backend, React frontend, and all dependencies into a single, standalone executable (`EzBill.exe`).
 3. **Windows Installer**: If Inno Setup is installed, it compiles a professional `Setup.exe` installer.
 

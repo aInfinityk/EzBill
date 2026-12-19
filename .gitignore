@@ -39,3 +39,15 @@ frontend/.env.production.local
 .DS_Store
 Thumbs.db
 *.log
+*.bak
+backend/*.bak
+ezbill.log
+backend/ezbill.log
+webview_cache/
+backend/webview_cache/
+
+# Tooling / Test Caches
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/

@@ -8,7 +8,7 @@
 ## Phase 1: Core Invoicing Engine ✅
 
 - [X] **CSV & PDF-Text Ledger Parsing**: Imports contacts/ledgers via CSV, and extracts customer names directly from Tally-exported PDF invoice texts.
-- [X] **PDF Batch Splitter**: Splits combined Tally PDFs into individual client files using `PyPDF2`.
+- [X] **PDF Batch Splitter**: Splits combined Tally PDFs into individual client files using `pymupdf`.
 - [X] **SMTP Dispatch Core**: High-performance email delivery with attachment handling. Includes `SMTPPoolManager` with connection health-checks (NOOP), auto-recycling after 50 emails or 5 min idle.
 - [X] **Registry System**: Local SQLite database (WAL mode) for persistent customer metadata. Auto-migration from legacy JSON files (`registry.json`, `settings.json`).
 
@@ -26,7 +26,7 @@
 
 ## Phase 3: Desktop Migration ✅
 
-- [X] **pywebview Native Window**: Desktop app wrapper with `launcher.py` (320 lines).
+- [X] **pywebview Native Window**: Desktop app wrapper with `backend/launcher.py` (605 lines).
 - [X] **System Tray Integration**: `pystray`-based tray icon with "Open Dashboard" and "Exit" menu. Close-to-tray behavior.
 - [X] **Single-Instance Mutex**: Prevents multiple instances via port binding (port 42069).
 - [X] **Smart Window Persistence**: Size and position saved to SQLite across launches.
@@ -66,26 +66,34 @@
 
 ---
 
+## Phase 6: Modernization, Architecture & CI (v4.0) ✅
+
+- [X] **Phase 1 — GitHub, Repository Hygiene, Security & CI**: Untracked `frontend/node_modules/`, `frontend/dist/`, and `.bak` files from Git; removed stray `backend/ezbill.log`, unused `frontend/public/icons.svg`, and design reference leftovers; expanded `.gitignore`; added `.gitattributes`, `.editorconfig`, `pyproject.toml`, `CHANGELOG.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/`, and `.github/workflows/ci.yml`; dropped `PyPDF2` and pinned bounds in `backend/requirements.txt`; added `--setup` to `start.bat` and `--skip-frontend` to `Installer/build.py`; rewrote `README.md` with accurate endpoints and removed all legacy branding references.
+- [X] **Phase 2 — Backend Decomposition, `pymupdf` Migration & Unit Tests**: Replaced monolithic `database.py` and `main.py` logic with modular `config.py`, `db.py`, `repositories/` (`clients.py`, `settings.py`, `history.py`, `suggestions.py`), `services/` (`smtp_service.py`, `pdf_service.py`), thin `main.py`, and `launcher.py`; migrated all PDF extraction, splitting, smart naming, and left-column Remarks highlighting directly onto `pymupdf`; added `tests/` unit suite (`conftest.py`, `test_repositories.py`, `test_settings_and_backup.py`, `test_pdf_service.py`, `test_api.py`).
+- [X] **Phase 3 — Frontend Decomposition, Design System & UX Polish**: Extracted `utils/emailHelpers.js`, `hooks/useRegistry.js`, `hooks/useRecipientSuggestions.js`, `components/dispatch/` (`SmartAutocompleteInput.jsx` with full keyboard navigation, `GhostSuggestionsRow.jsx`, `ClientPrompts.jsx`), and reusable glass `<ConfirmDialog />` (replacing all `window.confirm()` calls); split `index.css` into `styles/tokens.css`, `styles/base-layout.css`, and `styles/components.css`; fixed Light Mode contrast, reduced stacked `backdrop-filter` overhead, added `prefers-reduced-motion`, and fixed the collapsed-sidebar 7-click Easter Egg reveal.
+
+---
+
 ## 🐛 Bug Fixes & UI Polishing Completed ✅
 
 All 15 issues identified in audits & hardening sessions have been resolved and verified:
 
-| # | Issue                                                                                                                                      | Location                                                                                                                                 | Status      |
+| # | Issue | Location | Status |
 | - | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| 1 | **Registry name wrapping**: `word-break: break-all` fixed with `overflow-wrap: break-word`                                       | [index.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/index.css)                                  | ✅ Resolved |
+| 1 | **Registry name wrapping**: `word-break: break-all` fixed with `overflow-wrap: break-word` | [components.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/styles/components.css) | ✅ Resolved |
 | 2 | **Import preview layout cut off**: Modal width set to `920px`, table `minWidth: 800px` with adjusted columns for optimal viewing | [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx) | ✅ Resolved |
-| 3 | **Dispatch History "Refresh Log" alignment**: Toolbar padding and button styling aligned                                             | [History.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/History.jsx)                   | ✅ Resolved |
-| 4 | **Table header spacing**: Unified padding across Registry, History, and Import Preview                                               | Multiple files                                                                                                                           | ✅ Resolved |
-| 5 | **Translucent button styling**: Standardized `.secondary-btn` glass look                                                           | [index.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/index.css)                                  | ✅ Resolved |
-| 6 | **Delete confirmation for single client**: Added confirmation modal dialog for individual row deletion                               | [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx) | ✅ Resolved |
-| 7 | **WhatsApp button validation**: Disabled with tooltip when receiver phone number is missing                                          | [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx)             | ✅ Resolved |
-| 8 | **`group_of` missing from EXPORTABLE_TABLES**: Column added to `clients` export definition                                       | [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py)                                   | ✅ Resolved |
-| 9 | **Duplicate imports in main.py**: Redundant `BaseModel` and `List` imports removed                                               | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py)                                           | ✅ Resolved |
-| 10 | **Document Studio persistence & temp cleanup**: Persisted rename/highlight/color/output_path via `PATCH /api/settings` + `localStorage`, isolated & cleaned up `process_pdf` temp directories | [PDFSplitter.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/PDFSplitter.jsx), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py) | ✅ Resolved |
-| 11 | **WAL-consistent backups, legacy migration & interval revert**: Switched backups/restore to SQLite `.backup()` under lock, fixed `"interval"` revert & legacy `"CommandCenter"` recovery/import | [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
-| 12 | **Event-loop responsiveness & UI hardening**: Offloaded blocking PDF/CSV/SMTP I/O, added `TabErrorBoundary`, lazy tab mounting, `AbortController`, memoized filters, immutable Settings state, and Light-mode control fixes | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx), [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx), [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx), [Settings.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/Settings.jsx), [History.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/History.jsx), [index.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/index.css) | ✅ Resolved |
+| 3 | **Dispatch History "Refresh Log" alignment**: Toolbar padding and button styling aligned | [History.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/History.jsx) | ✅ Resolved |
+| 4 | **Table header spacing**: Unified padding across Registry, History, and Import Preview | Multiple files | ✅ Resolved |
+| 5 | **Translucent button styling**: Standardized `.secondary-btn` glass look | [components.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/styles/components.css) | ✅ Resolved |
+| 6 | **Delete confirmation for single client**: Added confirmation modal dialog for individual row deletion | [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx) | ✅ Resolved |
+| 7 | **WhatsApp button validation**: Disabled with tooltip when receiver phone number is missing | [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx) | ✅ Resolved |
+| 8 | **`group_of` missing from EXPORTABLE_TABLES**: Column added to `clients` export definition | [config.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/config.py) | ✅ Resolved |
+| 9 | **Duplicate imports in main.py**: Redundant `BaseModel` and `List` imports removed | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py) | ✅ Resolved |
+| 10 | **Document Studio persistence & temp cleanup**: Persisted rename/highlight/color/output_path via `PATCH /api/settings` + `localStorage`, isolated & cleaned up `process_pdf` temp directories | [PDFSplitter.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/PDFSplitter.jsx), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [pdf_service.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/services/pdf_service.py) | ✅ Resolved |
+| 11 | **WAL-consistent backups & interval revert**: Switched backups/restore to SQLite `.backup()` under lock, fixed `"interval"` revert, and standardized `"EzBill"` export/import validation | [db.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/db.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
+| 12 | **Event-loop responsiveness & UI hardening**: Offloaded blocking PDF/CSV/SMTP I/O, added `TabErrorBoundary`, lazy tab mounting, `AbortController`, memoized filters, immutable Settings state, and Light-mode control fixes | [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx), [BillSender.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/BillSender.jsx), [CustomerRegistry.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/CustomerRegistry.jsx), [Settings.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/Settings.jsx), [History.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/components/History.jsx), [components.css](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/styles/components.css) | ✅ Resolved |
 | 13 | **Off-screen window restore after minimize**: Ignored Windows minimized sentinel coords (`-32000, -32000`) in `_on_moved`/`_on_resized` and validated saved geometry against active virtual screen bounds on startup & tray wake | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
-| 14 | **Intermittent desktop app startup freeze**: Removed cross-thread `window.x`/`window.y` reads (`shown.wait(15)`) in `_on_resized`/`_on_open` in favor of locked `minimized`/`maximized`/`restored` event state, switched to persistent WebView2 profile (`private_mode=False`, `storage_path=%APPDATA%/EzBill/webview_cache`), guarded `uvicorn` logging under `--noconsole`, checked `/api/health` readiness, deferred tray startup until `shown` & close-to-tray hide, added capped `ezbill.log` diagnostics, non-blocking `PASSIVE` WAL checkpoint, and 4s fetch timeout | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py), [database.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/database.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx) | ✅ Resolved |
+| 14 | **Intermittent desktop app startup freeze**: Removed cross-thread `window.x`/`window.y` reads (`shown.wait(15)`) in `_on_resized`/`_on_open` in favor of locked `minimized`/`maximized`/`restored` event state, switched to persistent WebView2 profile (`private_mode=False`, `storage_path=%APPDATA%/EzBill/webview_cache`), guarded `uvicorn` logging under `--noconsole`, checked `/api/health` readiness, deferred tray startup until `shown` & close-to-tray hide, added capped `ezbill.log` diagnostics, non-blocking `PASSIVE` WAL checkpoint, and 4s fetch timeout | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py), [db.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/db.py), [main.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/main.py), [App.jsx](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/frontend/src/App.jsx) | ✅ Resolved |
 | 15 | **`NativeAPI.window` JS-bridge recursion bomb (`EzBill (Not Responding)` on startup)**: Renamed `NativeAPI.window` → `NativeAPI._window` so `pywebview`'s `inject_pywebview()` stops recursively serializing the entire WinForms/WebView2 .NET object graph on startup (eliminated `RecursionError` floods and cross-thread `ICoreWebView2Controller` `E_NOINTERFACE` exceptions; exposed only `pick_folder` and `set_auto_start`) | [launcher.py](file:///c:/Users/91748/.gemini/antigravity/scratch/EzBill/backend/launcher.py) | ✅ Resolved |
 
 ---
@@ -110,21 +118,61 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 
 ## 📐 Architecture Reference
 
-| Component          | File                                             | Size       |
-| ------------------ | ------------------------------------------------ | ---------- |
-| Backend API        | `backend/main.py`                              | 1056 lines |
-| Database Layer     | `backend/database.py`                          | 1116 lines |
-| Desktop Launcher   | `backend/launcher.py`                          | 602 lines  |
-| Design System      | `frontend/src/index.css`                       | 1526 lines |
-| App Shell          | `frontend/src/App.jsx`                         | 332 lines  |
-| Bill Sender UI     | `frontend/src/components/BillSender.jsx`       | 1553 lines |
-| Document Studio UI | `frontend/src/components/PDFSplitter.jsx`       | 454 lines  |
-| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 818 lines  |
-| Settings UI        | `frontend/src/components/Settings.jsx`         | 815 lines  |
-| History UI         | `frontend/src/components/History.jsx`          | 147 lines  |
-| Task Monitor UI    | `frontend/src/components/TaskMonitor.jsx`      | 173 lines  |
-| Status Toast UI    | `frontend/src/components/StatusToast.jsx`      | 54 lines   |
-| Build Script       | `Installer/build.py`                           | 191 lines  |
+### Backend (`backend/`)
+
+| Component | File | Size |
+| --- | --- | --- |
+| Configuration & Constants | `backend/config.py` | 129 lines |
+| SQLite Core & 3-Tier Backups | `backend/db.py` | 445 lines |
+| Desktop Launcher & Tray | `backend/launcher.py` | 605 lines |
+| FastAPI App & WebSocket | `backend/main.py` | 564 lines |
+| Repositories Package Init | `backend/repositories/__init__.py` | 4 lines |
+| Clients Repository & CSV Engine | `backend/repositories/clients.py` | 292 lines |
+| Dispatch History Repository | `backend/repositories/history.py` | 61 lines |
+| Settings Repository | `backend/repositories/settings.py` | 79 lines |
+| Recipient Suggestions Repository | `backend/repositories/suggestions.py` | 317 lines |
+| Services Package Init | `backend/services/__init__.py` | 4 lines |
+| PyMuPDF Document Service | `backend/services/pdf_service.py` | 283 lines |
+| Pooled SMTP Dispatch Service | `backend/services/smtp_service.py` | 313 lines |
+| Python Dependencies | `backend/requirements.txt` | 9 lines |
+
+### Frontend (`frontend/src/`)
+
+| Component | File | Size |
+| --- | --- | --- |
+| Entry Point | `frontend/src/main.jsx` | 11 lines |
+| App Shell & Navigation | `frontend/src/App.jsx` | 345 lines |
+| Stylesheet Entry | `frontend/src/index.css` | 3 lines |
+| Aetheric Design Tokens | `frontend/src/styles/tokens.css` | 123 lines |
+| Base Layout & Animations | `frontend/src/styles/base-layout.css` | 431 lines |
+| Component & Modal Styles | `frontend/src/styles/components.css` | 1603 lines |
+| Email Parsing & Template Helpers | `frontend/src/utils/emailHelpers.js` | 64 lines |
+| Registry State Hook | `frontend/src/hooks/useRegistry.js` | 86 lines |
+| Recipient Suggestions Hook | `frontend/src/hooks/useRecipientSuggestions.js` | 41 lines |
+| Bill Sender Coordinator | `frontend/src/components/BillSender.jsx` | 1314 lines |
+| Keyboard Autocomplete Input | `frontend/src/components/dispatch/SmartAutocompleteInput.jsx` | 211 lines |
+| Ghost Suggestions Row | `frontend/src/components/dispatch/GhostSuggestionsRow.jsx` | 72 lines |
+| Client Add/Update Prompts | `frontend/src/components/dispatch/ClientPrompts.jsx` | 192 lines |
+| Document Studio UI | `frontend/src/components/PDFSplitter.jsx` | 491 lines |
+| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 1036 lines |
+| Settings UI | `frontend/src/components/Settings.jsx` | 1034 lines |
+| History UI | `frontend/src/components/History.jsx` | 171 lines |
+| Task Monitor UI | `frontend/src/components/TaskMonitor.jsx` | 179 lines |
+| Status Toast UI | `frontend/src/components/StatusToast.jsx` | 70 lines |
+| Reusable Confirm Dialog | `frontend/src/components/ConfirmDialog.jsx` | 113 lines |
+
+### Tests & Packaging (`tests/`, `Installer/`)
+
+| Component | File | Size |
+| --- | --- | --- |
+| Pytest Fixtures & Temp DB Isolation | `tests/conftest.py` | 40 lines |
+| API Endpoint Tests | `tests/test_api.py` | 186 lines |
+| PyMuPDF Service & Sample Tests | `tests/test_pdf_service.py` | 226 lines |
+| Repository & Suggestions Tests | `tests/test_repositories.py` | 188 lines |
+| Settings, Export & Backup Tests | `tests/test_settings_and_backup.py` | 132 lines |
+| Build Pipeline Script | `Installer/build.py` | 206 lines |
+| Inno Setup Script | `Installer/setup.iss` | 86 lines |
+| Installer Guide | `Installer/README.md` | 37 lines |
 
 ---
 
