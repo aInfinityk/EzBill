@@ -349,7 +349,7 @@ function App() {
         )}
 
         {visitedTabs.has('registry') && (
-          <div style={{ display: activeTab === 'registry' ? 'block' : 'none' }}>
+          <div className="wide-page" style={{ display: activeTab === 'registry' ? 'block' : 'none' }}>
             <TabErrorBoundary tabName="Registry">
               <CustomerRegistry onStatus={triggerStatus} isActive={activeTab === 'registry'} />
             </TabErrorBoundary>
@@ -379,7 +379,7 @@ function App() {
         )}
 
         {visitedTabs.has('history') && (
-          <div style={{ display: activeTab === 'history' ? 'block' : 'none' }}>
+          <div className="wide-page" style={{ display: activeTab === 'history' ? 'block' : 'none' }}>
             <TabErrorBoundary tabName="History">
               <History onStatus={triggerStatus} isActive={activeTab === 'history'} />
             </TabErrorBoundary>

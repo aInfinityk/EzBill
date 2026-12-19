@@ -443,7 +443,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
     filtered.length > 0 && filtered.every((c) => selectedIdSet.has(c.id));
 
   return (
-    <div className="animate-fade-in wide-page">
+    <div className="animate-fade-in">
       <div className="page-header">
         <h1 className="page-title">Client Registry</h1>
         <p className="page-subtitle">Manage your client contacts for quick dispatch.</p>

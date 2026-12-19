@@ -1,6 +1,6 @@
 # Project EzBill — Development Roadmap
 
-> EzBill v4.1.1.0 — Tally Invoice Dispatch Automation
+> EzBill v4.1.1.1 — Tally Invoice Dispatch Automation
 > *Optimized for high-volume accounting workflows.*
 
 ---
@@ -159,7 +159,7 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 | Stylesheet Entry | `frontend/src/index.css` | 3 lines |
 | Aetheric Design Tokens | `frontend/src/styles/tokens.css` | 123 lines |
 | Base Layout & Animations | `frontend/src/styles/base-layout.css` | 436 lines |
-| Component & Modal Styles | `frontend/src/styles/components.css` | 2499 lines |
+| Component & Modal Styles | `frontend/src/styles/components.css` | 2506 lines |
 | Email Parsing & Template Helpers | `frontend/src/utils/emailHelpers.js` | 64 lines |
 | Registry State Hook | `frontend/src/hooks/useRegistry.js` | 86 lines |
 | Recipient Suggestions Hook | `frontend/src/hooks/useRecipientSuggestions.js` | 41 lines |

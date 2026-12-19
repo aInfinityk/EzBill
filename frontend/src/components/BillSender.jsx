@@ -1118,7 +1118,7 @@ export default function BillSender({ settings, onStatus, isActive }) {
                 onFocus={() => setActiveDropdown('cc')}
                 sections={ccSections}
                 renderItem={renderAutocompleteOption}
-                placeholder="Ex. manager@example.com, accounts@example.com or group name..."
+                placeholder="Ex. manager@acme.com, or group name..."
                 autoComplete="off"
               />
               <CcGhostSuggestionsRow

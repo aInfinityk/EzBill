@@ -5,6 +5,13 @@ All notable changes to **EzBill** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.1.1] - 2026-12-19
+
+### Fixed
+- **Opaque Sticky `ACTIONS` Header**: Replaced semi-transparent `var(--table-header-bg)` on `.registry-table th.registry-col-actions` with opaque Dark/Light backgrounds (`#0d0911` / `#f3edf6`, `z-index: 3`, subtle left shadow) so scrolling headers never bleed behind `ACTIONS`.
+- **Full-Width Registry & History Layouts**: Moved `.wide-page` onto the direct tab wrapper `<div>`s in `App.jsx` so `.main-content > div.wide-page` (`max-width: 1680px`) actually applies instead of constraining tables to `1200px`.
+- **Dispatch `CC Email` Placeholder**: Shortened placeholder text to `"Ex. manager@acme.com, or group name..."` so it fits without clipping.
+
 ## [4.1.1.0] - 2026-12-19
 
 ### Fixed & Polished

@@ -7,7 +7,7 @@
 ![React](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)
 ![License](https://img.shields.io/badge/license-Proprietary-8b5cf6)
 
-> **EzBill v4.1.1.0** — Windows desktop invoice-dispatch automation engineered for high-volume Tally accounting workflows.
+> **EzBill v4.1.1.1** — Windows desktop invoice-dispatch automation engineered for high-volume Tally accounting workflows.
 
 EzBill streamlines email dispatch for Tally-exported PDF invoices with automated PDF splitting, smart `BuyerName - InvoiceNo.pdf` naming, left-column Remarks highlighting, pooled SMTP delivery, an inline SQLite Customer Registry, smart co-recipient & group suggestions, and a glassmorphic Aetheric desktop UI.
 

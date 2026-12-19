@@ -705,14 +705,16 @@ select option {
   text-align: right;
   position: sticky;
   right: 0;
-  background: var(--bg-dark);
+  z-index: 2;
+  background: #120d16;
   border-left: 1px solid var(--border-subtle);
+  box-shadow: -8px 0 14px -10px rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 
 .registry-table th.registry-col-actions {
-  background: var(--table-header-bg);
-  z-index: 2;
+  background: #0d0911;
+  z-index: 3;
 }
 
 .registry-row:hover .registry-col-actions {
@@ -725,6 +727,11 @@ select option {
 
 [data-theme="light"] .registry-col-actions {
   background: #ffffff;
+  box-shadow: -8px 0 14px -10px rgba(13, 10, 16, 0.14);
+}
+
+[data-theme="light"] .registry-table th.registry-col-actions {
+  background: #f3edf6;
 }
 
 [data-theme="light"] .registry-row:hover .registry-col-actions {

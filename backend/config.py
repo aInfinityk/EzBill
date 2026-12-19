@@ -6,7 +6,7 @@ config.py — Centralized paths, constants, and default configuration for EzBill
 import os
 import sys
 
-APP_VERSION = "4.1.1.0"
+APP_VERSION = "4.1.1.1"
 
 
 def get_app_dir() -> str:

@@ -113,7 +113,7 @@ export default function History({ onStatus, isActive }) {
   };
 
   return (
-    <div className="animate-fade-in wide-page">
+    <div className="animate-fade-in">
       <div className="page-header">
         <h1 className="page-title">Dispatch History</h1>
         <p className="page-subtitle">Audit log of all sent invoices, wishes, and milestone dispatches.</p>
