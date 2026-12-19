@@ -1,5 +1,12 @@
 # EzBill — Tally Bill Dispatch Automation
 
+![CI](https://github.com/aInfinityk/EzBill/actions/workflows/ci.yml/badge.svg)
+![Release](https://img.shields.io/github/v/release/aInfinityk/EzBill?label=release)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![React](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)
+![License](https://img.shields.io/badge/license-Proprietary-8b5cf6)
+
 > **EzBill v4.0** — Windows desktop invoice-dispatch automation engineered for high-volume Tally accounting workflows.
 
 EzBill streamlines email dispatch for Tally-exported PDF invoices with automated PDF splitting, smart `BuyerName - InvoiceNo.pdf` naming, left-column Remarks highlighting, pooled SMTP delivery, an inline SQLite Customer Registry, smart co-recipient & group suggestions, and a glassmorphic Aetheric desktop UI.
@@ -10,7 +17,8 @@ EzBill streamlines email dispatch for Tally-exported PDF invoices with automated
 
 ### Core Dispatch & Automation
 - **PDF Buyer Extraction**: Extracts suggested recipient names directly from Tally-exported PDF invoices via `pymupdf` (`/api/analyze-pdf`).
-- **Smart Co-Recipient & Group Suggestions**: Gmail-style ghost suggestion pills under `To` and `CC` ranked across 4 tiers (`history_cc` → `client_email` → `client_cc` → `group_peer` → `domain_peer`, excluding public email domains), plus keyboard-navigable `SmartAutocompleteInput` and comma-aware multi-recipient CC autocomplete with one-click **Add all from Group**.
+- **Smart Co-Recipient & Group Suggestions**: Gmail-style ghost suggestion pills under `To` and `CC` ranked across 4 tiers (dispatch history, saved client email/CC, same `group_of` peers, and non-public corporate domain peers), plus keyboard-navigable `SmartAutocompleteInput`, comma-aware multi-recipient CC autocomplete, and one-click **Add all from Group**.
+- **WhatsApp Quick-Share Helper**: Opens a pre-filled WhatsApp dispatch link directly from the bill sender alongside email delivery.
 - **Interactive Client Update Prompt**: Detects Email, Phone, Group, or CC changes for existing Registry clients during dispatch and offers selective updates (Append / Replace / Skip for CC lists).
 - **SMTP Connection Pool**: Thread-safe `SMTPPoolManager` with `NOOP` health checks, automatic STARTTLS (`587`) / SSL (`465`) fallback, and auto-recycling after 50 emails or 5 minutes idle.
 - **Multi-Sender & Template Engine**: Manage multiple company sender profiles and assign `{name}` / `{company}` email templates per sender.
@@ -55,9 +63,24 @@ EzBill streamlines email dispatch for Tally-exported PDF invoices with automated
 ### Verification Suite (`tests/`)
 - `conftest.py`, `test_repositories.py`, `test_settings_and_backup.py`, `test_pdf_service.py`, `test_api.py`: Focused `pytest` suite covering repositories, settings/backups, `pymupdf` PDF workflows, and FastAPI endpoints.
 
+### Packaging (`Installer/`)
+- `build.py` & `setup.iss`: Bundles the production Vite build and Python backend via PyInstaller (`EzBill.exe`) and compiles the Windows installer via Inno Setup 6 (`EzBill_Setup.exe`). See [Installer/README.md](Installer/README.md).
+
 ---
 
-## 🚀 Quick Start
+## 📦 Download & Install (Windows)
+
+For everyday use, grab the latest installer from the [Releases](https://github.com/aInfinityk/EzBill/releases/latest) page:
+
+1. Download **`EzBill_Setup.exe`**.
+2. Run the installer (if Windows SmartScreen prompts for an unsigned app, click **More info → Run anyway**).
+3. Launch **EzBill** from the Start Menu or Desktop shortcut and configure your sender profile(s) under **Settings**.
+
+> Local database and 3-tier safety backups are stored under `%APPDATA%\EzBill\` so uninstalling/upgrading preserves your backup safety net.
+
+---
+
+## 🚀 Quick Start (Development)
 
 ### Prerequisites
 - **Python 3.11+**
