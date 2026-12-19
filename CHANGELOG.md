@@ -5,6 +5,24 @@ All notable changes to **EzBill** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.1.0] - 2026-12-19
+
+### Fixed & Polished
+- **Scalable Target Audience Picker**: Replaced flat pill walls in Wishes Quick Send and Campaigns with shared `TargetAudiencePicker.jsx` (segmented mode control, searchable bounded-height checklists, `Selected (N)` filter, `Select visible`, `Clear`, removable chip strip, accurate eligible counts, and consistent `Opted Out` / `No Email` badges).
+- **Gradient Pill Edge Leak**: Fixed flipped gradient edge slivers on rounded pill/gradient buttons using `background-origin: border-box`, `background-clip: border-box`, and `background-repeat: no-repeat`.
+- **Dirty / Saved Apply & Save Button States**: Added unified `.save-state-btn` states (calm muted `✓ Saved` / `✓ All Saved` when clean vs vivid gradient + amber ring + pulsing indicator when dirty) across `Settings`, `Logs & Preferences`, `Campaigns & Milestones`, and `Template Studio`.
+- **Client Registry & History Widescreen Layout**: Added `.wide-page` (`max-width: 1680px`), explicit column widths without mid-word name wrapping, sticky right-aligned `Actions` column, quiet `Active` status text, and a persisted `Show Wish Columns` toggle (keeping View and Inline Edit columns in sync) with inline `🎂` / `🎉` / `🔕` indicators when collapsed.
+- **Centralized Versioning**: Added `config.APP_VERSION` (`x.y.z.w` scheme) powering `/api/health`, JSON export metadata, and `test_api.py`.
+
+## [4.1.0.0] - 2026-12-19
+
+### Added
+- **Client Wishes & Occasion Automation**: Added dedicated `Wishes` tab with Due & Quick Send, Scheduled Campaigns, Personal Milestone Rules (Birthdays & Anniversaries), master `"Always prompt before scheduled sends"` override toggle, Template Studio (6 starters, placeholder chips, optional banner attachments), Dry-Run Preview modal, pacing delay, daily cap, idempotent `wish_logs`, and cooperative cancellation.
+- **Segregated History Categories**: Added `category` column (`invoice`, `wish`, `milestone`) plus `All | Invoices | Wishes | Milestones` filter pills with counts.
+- **Background Auto-Start**: Added `--minimized` / `--background` launch flag and `"Start minimized to system tray"` Registry auto-start support.
+- **Registry Wish Fields**: Synced `birthday`, `anniversary`, and `wishes_opt_out` across SQLite, JSON export/import (backward-compatible), CSV import/export, Add Client modal, Table View, and Inline Edit.
+- **Tests**: Added `tests/test_wishes.py` and isolated `WISH_ASSETS_DIR` in `tests/conftest.py`.
+
 ## [4.0.0] - 2026-12-19
 
 ### Added

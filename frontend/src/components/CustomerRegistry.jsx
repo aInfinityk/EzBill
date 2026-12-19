@@ -40,6 +40,17 @@ export default function CustomerRegistry({ onStatus, isActive }) {
   const [importSearch, setImportSearch] = useState('');
   const [activeGroupDropdown, setActiveGroupDropdown] = useState(null); // null | 'add' | 'inline'
   const [inlineDropdownPos, setInlineDropdownPos] = useState(null);
+  const [showWishColumns, setShowWishColumns] = useState(
+    () => localStorage.getItem('registry_show_wish_columns') === 'true'
+  );
+
+  const toggleWishColumns = () => {
+    setShowWishColumns((prev) => {
+      const next = !prev;
+      localStorage.setItem('registry_show_wish_columns', String(next));
+      return next;
+    });
+  };
 
   const nameRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -432,7 +443,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
     filtered.length > 0 && filtered.every((c) => selectedIdSet.has(c.id));
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-in wide-page">
       <div className="page-header">
         <h1 className="page-title">Client Registry</h1>
         <p className="page-subtitle">Manage your client contacts for quick dispatch.</p>
@@ -493,13 +504,23 @@ export default function CustomerRegistry({ onStatus, isActive }) {
       </div>
 
       {/* Stats Bar */}
-      <div className="registry-stats">
-        <span className="stat-chip">{clients.length} total</span>
-        {search && (
-          <span className="stat-chip accent">
-            {filtered.length} match{filtered.length !== 1 ? 'es' : ''}
-          </span>
-        )}
+      <div className="registry-stats" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="stat-chip">{clients.length} total</span>
+          {search && (
+            <span className="stat-chip accent">
+              {filtered.length} match{filtered.length !== 1 ? 'es' : ''}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className={`registry-col-toggle ${showWishColumns ? 'active' : ''}`}
+          aria-pressed={showWishColumns}
+          onClick={toggleWishColumns}
+        >
+          {showWishColumns ? 'Hide Wish Columns' : 'Show Wish Columns (Birthday / Anniv / Status)'}
+        </button>
       </div>
 
       {/* Table */}
@@ -517,10 +538,10 @@ export default function CustomerRegistry({ onStatus, isActive }) {
         </div>
       ) : (
         <div className="registry-table-wrap glass-panel no-pop">
-          <table className="registry-table">
+          <table className={`registry-table ${showWishColumns ? 'registry-table--with-wishes' : ''}`}>
             <thead>
               <tr>
-                <th style={{ width: '40px' }}>
+                <th className="registry-col-check">
                   <input
                     type="checkbox"
                     aria-label="Select all visible clients"
@@ -529,36 +550,42 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                     className="registry-checkbox"
                   />
                 </th>
-                <th>Name</th>
-                <th>Group</th>
-                <th>Email</th>
-                <th>CC</th>
-                <th>Phone</th>
-                <th style={{ width: '115px' }}>Birthday</th>
-                <th style={{ width: '115px' }}>Anniversary</th>
-                <th style={{ width: '110px' }}>Wishes</th>
-                <th style={{ width: '110px' }}>Added</th>
-                <th style={{ width: '110px', textAlign: 'right' }}>Actions</th>
+                <th className="registry-col-name">Name</th>
+                <th className="registry-col-group">Group</th>
+                <th className="registry-col-email">Email</th>
+                <th className="registry-col-cc">CC</th>
+                <th className="registry-col-phone">Phone</th>
+                {showWishColumns && (
+                  <>
+                    <th className="registry-col-date">Birthday</th>
+                    <th className="registry-col-date">Anniversary</th>
+                    <th className="registry-col-wishes">Wishes</th>
+                  </>
+                )}
+                <th className="registry-col-added">Added</th>
+                <th className="registry-col-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((client) =>
                 editingClient && editingClient.id === client.id ? (
                   <tr key={client.id} className="registry-row editing-row">
-                    <td className="registry-cell"></td>
-                    <td className="registry-cell name-cell">
-                      <span className="client-avatar">
-                        {(editingClient.name || '?').charAt(0).toUpperCase()}
-                      </span>
-                      <input
-                        type="text"
-                        value={editingClient.name || ''}
-                        onChange={(e) => setEditingClient({ ...editingClient, name: e.target.value })}
-                        className="inline-edit-input"
-                        aria-label="Edit client name"
-                      />
+                    <td className="registry-cell registry-col-check"></td>
+                    <td className="registry-cell registry-col-name">
+                      <div className="name-cell">
+                        <span className="client-avatar">
+                          {(editingClient.name || '?').charAt(0).toUpperCase()}
+                        </span>
+                        <input
+                          type="text"
+                          value={editingClient.name || ''}
+                          onChange={(e) => setEditingClient({ ...editingClient, name: e.target.value })}
+                          className="inline-edit-input"
+                          aria-label="Edit client name"
+                        />
+                      </div>
                     </td>
-                    <td className="registry-cell">
+                    <td className="registry-cell registry-col-group">
                       <div className="autocomplete-wrapper" ref={inlineGroupWrapRef}>
                         <input
                           type="text"
@@ -575,7 +602,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                         />
                       </div>
                     </td>
-                    <td className="registry-cell">
+                    <td className="registry-cell registry-col-email">
                       <input
                         type="email"
                         value={editingClient.email || ''}
@@ -584,7 +611,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                         aria-label="Edit client email"
                       />
                     </td>
-                    <td className="registry-cell">
+                    <td className="registry-cell registry-col-cc">
                       <input
                         type="text"
                         value={editingClient.cc || ''}
@@ -593,7 +620,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                         aria-label="Edit client CC"
                       />
                     </td>
-                    <td className="registry-cell">
+                    <td className="registry-cell registry-col-phone">
                       <input
                         type="text"
                         value={editingClient.phone || ''}
@@ -602,41 +629,45 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                         aria-label="Edit client phone"
                       />
                     </td>
-                    <td className="registry-cell">
-                      <input
-                        type="text"
-                        value={editingClient.birthday || ''}
-                        onChange={(e) => setEditingClient({ ...editingClient, birthday: e.target.value })}
-                        className="inline-edit-input"
-                        placeholder="YYYY-MM-DD or MM-DD"
-                        aria-label="Edit client birthday"
-                      />
-                    </td>
-                    <td className="registry-cell">
-                      <input
-                        type="text"
-                        value={editingClient.anniversary || ''}
-                        onChange={(e) => setEditingClient({ ...editingClient, anniversary: e.target.value })}
-                        className="inline-edit-input"
-                        placeholder="YYYY-MM-DD or MM-DD"
-                        aria-label="Edit client anniversary"
-                      />
-                    </td>
-                    <td className="registry-cell">
-                      <label className="inline-optout-label">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(editingClient.wishes_opt_out)}
-                          onChange={(e) =>
-                            setEditingClient({ ...editingClient, wishes_opt_out: e.target.checked ? 1 : 0 })
-                          }
-                          className="registry-checkbox"
-                          aria-label="Opt out of wishes"
-                        />
-                        <span>Opt out</span>
-                      </label>
-                    </td>
-                    <td className="registry-cell date-cell">
+                    {showWishColumns && (
+                      <>
+                        <td className="registry-cell registry-col-date">
+                          <input
+                            type="text"
+                            value={editingClient.birthday || ''}
+                            onChange={(e) => setEditingClient({ ...editingClient, birthday: e.target.value })}
+                            className="inline-edit-input"
+                            placeholder="YYYY-MM-DD or MM-DD"
+                            aria-label="Edit client birthday"
+                          />
+                        </td>
+                        <td className="registry-cell registry-col-date">
+                          <input
+                            type="text"
+                            value={editingClient.anniversary || ''}
+                            onChange={(e) => setEditingClient({ ...editingClient, anniversary: e.target.value })}
+                            className="inline-edit-input"
+                            placeholder="YYYY-MM-DD or MM-DD"
+                            aria-label="Edit client anniversary"
+                          />
+                        </td>
+                        <td className="registry-cell registry-col-wishes">
+                          <label className="inline-optout-label">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(editingClient.wishes_opt_out)}
+                              onChange={(e) =>
+                                setEditingClient({ ...editingClient, wishes_opt_out: e.target.checked ? 1 : 0 })
+                              }
+                              className="registry-checkbox"
+                              aria-label="Opt out of wishes"
+                            />
+                            <span>Opt out</span>
+                          </label>
+                        </td>
+                      </>
+                    )}
+                    <td className="registry-cell registry-col-added date-cell">
                       {client.added_at
                         ? new Date(client.added_at).toLocaleDateString('en-IN', {
                             day: '2-digit',
@@ -645,7 +676,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                           })
                         : '—'}
                     </td>
-                    <td className="registry-cell">
+                    <td className="registry-cell registry-col-actions">
                       <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
@@ -676,7 +707,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                     key={client.id}
                     className={`registry-row ${selectedIdSet.has(client.id) ? 'selected' : ''}`}
                   >
-                    <td className="registry-cell">
+                    <td className="registry-cell registry-col-check">
                       <input
                         type="checkbox"
                         aria-label={`Select ${client.name}`}
@@ -686,27 +717,55 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                       />
                     </td>
                     <td
-                      className="registry-cell name-cell"
+                      className="registry-cell registry-col-name"
                       onClick={() => toggleSelection(client.id)}
                       style={{ cursor: 'pointer' }}
                     >
-                      <span className="client-avatar">{(client.name || '?').charAt(0).toUpperCase()}</span>
-                      {client.name}
+                      <div className="name-cell">
+                        <span className="client-avatar">{(client.name || '?').charAt(0).toUpperCase()}</span>
+                        <span className="name-cell-text">
+                          {client.name}
+                          {!showWishColumns &&
+                            (client.birthday || client.anniversary || client.wishes_opt_out) && (
+                              <span className="name-meta-icons">
+                                {client.birthday && (
+                                  <span title={`Birthday: ${client.birthday}`} aria-label={`Birthday ${client.birthday}`}>
+                                    🎂
+                                  </span>
+                                )}
+                                {client.anniversary && (
+                                  <span title={`Anniversary: ${client.anniversary}`} aria-label={`Anniversary ${client.anniversary}`}>
+                                    🎉
+                                  </span>
+                                )}
+                                {Boolean(client.wishes_opt_out) && (
+                                  <span title="Opted out of wishes" aria-label="Opted out of wishes">
+                                    🔕
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                        </span>
+                      </div>
                     </td>
-                    <td className="registry-cell">{client.group_of || <span className="text-muted">—</span>}</td>
-                    <td className="registry-cell">{client.email || <span className="text-muted">—</span>}</td>
-                    <td className="registry-cell">{client.cc || <span className="text-muted">—</span>}</td>
-                    <td className="registry-cell">{client.phone || <span className="text-muted">—</span>}</td>
-                    <td className="registry-cell date-cell">{client.birthday || <span className="text-muted">—</span>}</td>
-                    <td className="registry-cell date-cell">{client.anniversary || <span className="text-muted">—</span>}</td>
-                    <td className="registry-cell">
-                      {client.wishes_opt_out ? (
-                        <span className="stat-chip status-badge--danger">Opted Out</span>
-                      ) : (
-                        <span className="stat-chip status-badge--success">Active</span>
-                      )}
-                    </td>
-                    <td className="registry-cell date-cell">
+                    <td className="registry-cell registry-col-group">{client.group_of || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell registry-col-email">{client.email || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell registry-col-cc">{client.cc || <span className="text-muted">—</span>}</td>
+                    <td className="registry-cell registry-col-phone">{client.phone || <span className="text-muted">—</span>}</td>
+                    {showWishColumns && (
+                      <>
+                        <td className="registry-cell registry-col-date date-cell">{client.birthday || <span className="text-muted">—</span>}</td>
+                        <td className="registry-cell registry-col-date date-cell">{client.anniversary || <span className="text-muted">—</span>}</td>
+                        <td className="registry-cell registry-col-wishes">
+                          {client.wishes_opt_out ? (
+                            <span className="stat-chip status-badge--danger">Opted Out</span>
+                          ) : (
+                            <span className="registry-wishes-quiet">Active</span>
+                          )}
+                        </td>
+                      </>
+                    )}
+                    <td className="registry-cell registry-col-added date-cell">
                       {client.added_at
                         ? new Date(client.added_at).toLocaleDateString('en-IN', {
                             day: '2-digit',
@@ -715,7 +774,7 @@ export default function CustomerRegistry({ onStatus, isActive }) {
                           })
                         : '—'}
                     </td>
-                    <td className="registry-cell" style={{ textAlign: 'right' }}>
+                    <td className="registry-cell registry-col-actions">
                       <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
                         <button
                           type="button"

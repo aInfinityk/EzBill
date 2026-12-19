@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 """
 db.py — SQLite connection management, schema initialization, 3-tier backups,
-and JSON export/import for EzBill v4.0.
+and JSON export/import for EzBill.
 """
 
 import json
@@ -439,7 +439,7 @@ def export_tables(table_names: list) -> dict:
         result = {
             "_meta": {
                 "app": "EzBill",
-                "version": "4.0",
+                "version": config.APP_VERSION,
                 "exported_at": datetime.now().isoformat(),
                 "tables": table_names,
             }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import ConfirmDialog from '../ConfirmDialog';
+import TargetAudiencePicker from './TargetAudiencePicker';
 
 const API_BASE = '/api';
 const PLACEHOLDER_TOKENS = ['{name}', '{company}', '{group}', '{occasion}', '{year}'];
@@ -353,12 +354,21 @@ export default function CampaignsMilestonesPanel({
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: 'auto' }}>
                   <button
                     type="button"
-                    className="primary-btn"
-                    style={{ width: 'auto', padding: '0.5rem 0.9rem', fontSize: '0.82rem' }}
-                    disabled={savingRuleId === rule.id}
+                    className={`save-state-btn ${isDirty ? 'is-dirty' : 'is-clean'}`}
+                    style={{ padding: '0.5rem 0.9rem', fontSize: '0.82rem' }}
+                    disabled={savingRuleId === rule.id || !isDirty}
                     onClick={() => handleSaveRule(draft)}
                   >
-                    {savingRuleId === rule.id ? 'Saving...' : isDirty ? 'Save Rule *' : 'Save Rule'}
+                    {savingRuleId === rule.id ? (
+                      'Saving...'
+                    ) : isDirty ? (
+                      <>
+                        <span className="dirty-dot" aria-hidden="true" />
+                        Save Rule
+                      </>
+                    ) : (
+                      '✓ Saved'
+                    )}
                   </button>
                   <button
                     type="button"
@@ -622,9 +632,52 @@ function CampaignFormModal({
   const [customBody, setCustomBody] = useState(initialCampaign?.custom_body || '');
   const [attachmentPath, setAttachmentPath] = useState(initialCampaign?.attachment_path || '');
   const [attachmentName, setAttachmentName] = useState(initialCampaign?.attachment_name || '');
-  const [clientSearch, setClientSearch] = useState('');
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const initialSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        title: initialCampaign?.title || '',
+        occasion: initialCampaign?.occasion || '',
+        scheduledDate: initialCampaign?.scheduled_date || '',
+        recurrence: initialCampaign?.recurrence || 'none',
+        senderId: initialCampaign?.sender_id || senders[0]?.id || '',
+        templateId: initialCampaign ? (initialCampaign.template_id || '') : (templates[0]?.id || ''),
+        targetMode: initialCampaign?.target_mode || 'all',
+        targetGroups: initialCampaign?.target_groups || [],
+        targetClientIds: initialCampaign?.target_client_ids || [],
+        includeCc: initialCampaign ? Boolean(initialCampaign.include_cc) : defaultIncludeCc,
+        deliveryMode: initialCampaign?.delivery_mode || 'prompt',
+        status: initialCampaign?.status || 'scheduled',
+        customSubject: initialCampaign?.custom_subject || '',
+        customBody: initialCampaign?.custom_body || '',
+        attachmentPath: initialCampaign?.attachment_path || '',
+        attachmentName: initialCampaign?.attachment_name || '',
+      }),
+    [initialCampaign, senders, templates, defaultIncludeCc]
+  );
+
+  const currentSnapshot = JSON.stringify({
+    title,
+    occasion,
+    scheduledDate,
+    recurrence,
+    senderId,
+    templateId,
+    targetMode,
+    targetGroups,
+    targetClientIds,
+    includeCc,
+    deliveryMode,
+    status,
+    customSubject,
+    customBody,
+    attachmentPath,
+    attachmentName,
+  });
+
+  const isFormDirty = isEdit ? currentSnapshot !== initialSnapshot : Boolean(title.trim());
 
   const subjectInputRef = useRef(null);
   const bodyTextareaRef = useRef(null);
@@ -638,20 +691,6 @@ function CampaignFormModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [saving, onClose]);
-
-  const filteredClients = useMemo(() => {
-    const q = clientSearch.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
-        (c.name || '').toLowerCase().includes(q) ||
-        (c.email || '').toLowerCase().includes(q) ||
-        (c.group_of || '').toLowerCase().includes(q)
-    );
-  }, [clients, clientSearch]);
-
-  const groupSet = useMemo(() => new Set(targetGroups), [targetGroups]);
-  const clientSet = useMemo(() => new Set(targetClientIds), [targetClientIds]);
 
   const insertToken = (token) => {
     const targetField = focusedFieldRef.current === 'subject' ? 'subject' : 'body';
@@ -935,85 +974,18 @@ function CampaignFormModal({
         </div>
 
         {/* Target Audience */}
-        <div className="form-group">
-          <label>Target Audience</label>
-          <div className="wishes-target-pills">
-            {[
-              { id: 'all', label: `All Clients (${clients.length})` },
-              { id: 'groups', label: `Groups (${distinctGroups.length})` },
-              { id: 'clients', label: `Selected Clients (${targetClientIds.length})` },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`wishes-subnav-btn ${targetMode === opt.id ? 'active' : ''}`}
-                onClick={() => setTargetMode(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {targetMode === 'groups' && (
-            <div className="wishes-chip-row" style={{ marginTop: '0.65rem' }}>
-              {distinctGroups.length === 0 ? (
-                <span className="text-muted" style={{ fontSize: '0.82rem' }}>
-                  No groups found in Registry.
-                </span>
-              ) : (
-                distinctGroups.map((g) => {
-                  const active = groupSet.has(g);
-                  return (
-                    <button
-                      key={g}
-                      type="button"
-                      className={`wishes-subnav-btn ${active ? 'active' : ''}`}
-                      onClick={() =>
-                        setTargetGroups((prev) =>
-                          prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]
-                        )
-                      }
-                    >
-                      {active ? '✓ ' : ''}
-                      {g} ({groupCounts.get(g) || 0})
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
-
-          {targetMode === 'clients' && (
-            <div style={{ marginTop: '0.65rem' }}>
-              <input
-                type="text"
-                value={clientSearch}
-                onChange={(e) => setClientSearch(e.target.value)}
-                placeholder="Search clients..."
-                style={{ marginBottom: '0.45rem' }}
-              />
-              <div className="wishes-client-picker">
-                {filteredClients.map((c) => (
-                  <label key={c.id} className="wishes-client-picker-row">
-                    <input
-                      type="checkbox"
-                      className="registry-checkbox"
-                      checked={clientSet.has(c.id)}
-                      onChange={() =>
-                        setTargetClientIds((prev) =>
-                          prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
-                        )
-                      }
-                    />
-                    <span style={{ flex: 1, fontSize: '0.82rem' }}>
-                      {c.name} <span className="text-muted">({c.email || 'No email'})</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        <TargetAudiencePicker
+          clients={clients}
+          distinctGroups={distinctGroups}
+          groupCounts={groupCounts}
+          targetMode={targetMode}
+          onTargetModeChange={setTargetMode}
+          selectedGroups={targetGroups}
+          onSelectedGroupsChange={setTargetGroups}
+          selectedClientIds={targetClientIds}
+          onSelectedClientIdsChange={setTargetClientIds}
+          idPrefix="cmp-audience"
+        />
 
         <div className="toggle-row" style={{ padding: '0.35rem 0 1rem' }}>
           <div>
@@ -1124,8 +1096,30 @@ function CampaignFormModal({
           <button type="button" className="secondary-btn" onClick={() => !saving && onClose?.()} disabled={saving}>
             Cancel
           </button>
-          <button type="submit" className="primary-btn" style={{ width: 'auto' }} disabled={saving}>
-            {saving ? 'Saving...' : isEdit ? 'Save Campaign' : 'Create Campaign'}
+          <button
+            type="submit"
+            className={`save-state-btn ${isFormDirty ? 'is-dirty' : 'is-clean'}`}
+            disabled={saving || (isEdit && !isFormDirty)}
+          >
+            {saving ? (
+              'Saving...'
+            ) : isEdit ? (
+              isFormDirty ? (
+                <>
+                  <span className="dirty-dot" aria-hidden="true" />
+                  Save Campaign
+                </>
+              ) : (
+                '✓ No Changes'
+              )
+            ) : isFormDirty ? (
+              <>
+                <span className="dirty-dot" aria-hidden="true" />
+                Create Campaign
+              </>
+            ) : (
+              'Create Campaign'
+            )}
           </button>
         </div>
       </form>

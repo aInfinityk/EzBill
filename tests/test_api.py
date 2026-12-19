@@ -30,7 +30,7 @@ def _build_pdf_bytes(buyer: str, invoice: str) -> bytes:
 def test_health_and_settings_endpoints(client, tmp_path):
     res = client.get("/api/health")
     assert res.status_code == 200
-    assert res.json() == {"status": "ok", "version": "4.0"}
+    assert res.json() == {"status": "ok", "version": config.APP_VERSION}
 
     res = client.get("/api/settings")
     assert res.status_code == 200

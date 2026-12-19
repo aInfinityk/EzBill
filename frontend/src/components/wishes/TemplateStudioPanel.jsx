@@ -33,6 +33,7 @@ export default function TemplateStudioPanel({
   onMutated,
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
+  const [originalSnapshot, setOriginalSnapshot] = useState(JSON.stringify(EMPTY_FORM));
   const [saving, setSaving] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -44,6 +45,14 @@ export default function TemplateStudioPanel({
   const fileInputRef = useRef(null);
 
   const isEditing = Boolean(form.id);
+  const isDirty = isEditing
+    ? JSON.stringify(form) !== originalSnapshot
+    : Boolean(
+        form.name.trim() ||
+          form.subject.trim() ||
+          form.body.trim() ||
+          form.attachment_name
+      );
 
   const sampleContext = useMemo(() => {
     const company =
@@ -60,7 +69,7 @@ export default function TemplateStudioPanel({
   }, [settings, form.name]);
 
   const selectTemplate = (tpl) => {
-    setForm({
+    const next = {
       id: tpl.id,
       name: tpl.name || '',
       occasion_type: tpl.occasion_type || 'festival',
@@ -68,11 +77,14 @@ export default function TemplateStudioPanel({
       body: tpl.body || '',
       attachment_path: tpl.attachment_path || '',
       attachment_name: tpl.attachment_name || '',
-    });
+    };
+    setForm(next);
+    setOriginalSnapshot(JSON.stringify(next));
   };
 
   const resetForm = () => {
     setForm(EMPTY_FORM);
+    setOriginalSnapshot(JSON.stringify(EMPTY_FORM));
   };
 
   const insertToken = (token) => {
@@ -427,8 +439,30 @@ export default function TemplateStudioPanel({
             <button type="button" className="secondary-btn" onClick={resetForm}>
               Reset
             </button>
-            <button type="submit" className="primary-btn" style={{ width: 'auto' }} disabled={saving}>
-              {saving ? 'Saving...' : isEditing ? 'Update Template' : 'Create Template'}
+            <button
+              type="submit"
+              className={`save-state-btn ${isDirty ? 'is-dirty' : 'is-clean'}`}
+              disabled={saving || (isEditing && !isDirty)}
+            >
+              {saving ? (
+                'Saving...'
+              ) : isEditing ? (
+                isDirty ? (
+                  <>
+                    <span className="dirty-dot" aria-hidden="true" />
+                    Update Template
+                  </>
+                ) : (
+                  '✓ Saved'
+                )
+              ) : isDirty ? (
+                <>
+                  <span className="dirty-dot" aria-hidden="true" />
+                  Create Template
+                </>
+              ) : (
+                'Create Template'
+              )}
             </button>
           </div>
         </form>

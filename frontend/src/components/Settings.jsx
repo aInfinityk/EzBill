@@ -10,10 +10,12 @@ export default function Settings({ settings, onStatus, onRefresh }) {
   const [saving, setSaving] = useState(false);
   const [newlyAddedId, setNewlyAddedId] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null); // null | { type: 'template' | 'sender', index, label }
+  const [isDirty, setIsDirty] = useState(false);
   const isDirtyRef = useRef(false);
 
   const updateDraft = (updater) => {
     isDirtyRef.current = true;
+    setIsDirty(true);
     setDraft(updater);
   };
 
@@ -70,6 +72,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
       }
       onStatus('System configuration applied successfully.', 'success');
       isDirtyRef.current = false;
+      setIsDirty(false);
       onRefresh();
     } catch (err) {
       onStatus(err.message || 'Failed to apply configuration.', 'error');
@@ -232,16 +235,30 @@ export default function Settings({ settings, onStatus, onRefresh }) {
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          <div className="sticky-actions">
+          <div className="sticky-actions" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.4rem' }}>
             <button
               type="button"
-              className="primary-btn pulse"
+              className={`save-state-btn ${isDirty ? 'is-dirty' : 'is-clean'}`}
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || !isDirty}
               style={{ width: '100%' }}
             >
-              {saving ? 'Applying...' : 'Apply Changes'}
+              {saving ? (
+                'Applying...'
+              ) : isDirty ? (
+                <>
+                  <span className="dirty-dot" aria-hidden="true" />
+                  Apply Changes
+                </>
+              ) : (
+                '✓ All Saved'
+              )}
             </button>
+            {isDirty && !saving && (
+              <span className="dirty-status-hint" style={{ justifyContent: 'center' }}>
+                Unsaved changes pending
+              </span>
+            )}
           </div>
 
           <button
@@ -708,6 +725,7 @@ export default function Settings({ settings, onStatus, onRefresh }) {
               onStatus={onStatus}
               onRefresh={() => {
                 isDirtyRef.current = false;
+                setIsDirty(false);
                 onRefresh();
               }}
             />

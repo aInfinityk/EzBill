@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Chirag Kumar. All Rights Reserved. Proprietary & Confidential.
 import { useMemo, useRef, useState } from 'react';
+import TargetAudiencePicker from './TargetAudiencePicker';
 
 const API_BASE = '/api';
 const PLACEHOLDER_TOKENS = ['{name}', '{company}', '{group}', '{occasion}', '{year}'];
@@ -22,7 +23,6 @@ export default function DueQuickSendPanel({
   const [targetMode, setTargetMode] = useState('all');
   const [selectedGroups, setSelectedGroups] = useState([]);
   const [selectedClientIds, setSelectedClientIds] = useState([]);
-  const [clientSearch, setClientSearch] = useState('');
   const [includeCcOverride, setIncludeCcOverride] = useState(null);
   const [templateId, setTemplateId] = useState('');
   const [occasion, setOccasion] = useState('');
@@ -47,20 +47,6 @@ export default function DueQuickSendPanel({
     includeCcOverride !== null
       ? includeCcOverride
       : Boolean(settings?.wishes_include_cc_default);
-
-  const filteredClients = useMemo(() => {
-    const q = clientSearch.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
-        (c.name || '').toLowerCase().includes(q) ||
-        (c.email || '').toLowerCase().includes(q) ||
-        (c.group_of || '').toLowerCase().includes(q)
-    );
-  }, [clients, clientSearch]);
-
-  const selectedGroupSet = useMemo(() => new Set(selectedGroups), [selectedGroups]);
-  const selectedClientSet = useMemo(() => new Set(selectedClientIds), [selectedClientIds]);
 
   const handleSnooze = async (item) => {
     if (snoozingKey) return;
@@ -186,18 +172,6 @@ export default function DueQuickSendPanel({
       return false;
     }
     return true;
-  };
-
-  const toggleGroup = (groupName) => {
-    setSelectedGroups((prev) =>
-      prev.includes(groupName) ? prev.filter((g) => g !== groupName) : [...prev, groupName]
-    );
-  };
-
-  const toggleClient = (clientId) => {
-    setSelectedClientIds((prev) =>
-      prev.includes(clientId) ? prev.filter((id) => id !== clientId) : [...prev, clientId]
-    );
   };
 
   const buildDuePayload = (item) => ({
@@ -423,102 +397,18 @@ export default function DueQuickSendPanel({
         </div>
 
         {/* Target Audience */}
-        <div className="form-group">
-          <label>Target Audience</label>
-          <div className="wishes-target-pills">
-            {[
-              { id: 'all', label: `All Active Clients (${clients.length})` },
-              { id: 'groups', label: `Client Groups (${distinctGroups.length})` },
-              { id: 'clients', label: `Select Clients (${selectedClientIds.length})` },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`wishes-subnav-btn ${targetMode === opt.id ? 'active' : ''}`}
-                onClick={() => setTargetMode(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {targetMode === 'groups' && (
-            <div style={{ marginTop: '0.75rem' }}>
-              {distinctGroups.length === 0 ? (
-                <p className="text-muted" style={{ fontSize: '0.82rem' }}>
-                  No groups found in your Client Registry.
-                </p>
-              ) : (
-                <div className="wishes-chip-row">
-                  {distinctGroups.map((g) => {
-                    const active = selectedGroupSet.has(g);
-                    return (
-                      <button
-                        key={g}
-                        type="button"
-                        className={`wishes-subnav-btn ${active ? 'active' : ''}`}
-                        onClick={() => toggleGroup(g)}
-                      >
-                        {active ? '✓ ' : ''}
-                        {g} ({groupCounts.get(g) || 0})
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {targetMode === 'clients' && (
-            <div style={{ marginTop: '0.75rem' }}>
-              <input
-                type="text"
-                value={clientSearch}
-                onChange={(e) => setClientSearch(e.target.value)}
-                placeholder="Search clients by name, email, or group..."
-                style={{ marginBottom: '0.5rem' }}
-                aria-label="Search clients to target"
-              />
-              <div className="wishes-client-picker">
-                {filteredClients.length === 0 ? (
-                  <p className="text-muted" style={{ fontSize: '0.82rem', padding: '0.5rem' }}>
-                    No clients match your search.
-                  </p>
-                ) : (
-                  filteredClients.map((c) => {
-                    const checked = selectedClientSet.has(c.id);
-                    return (
-                      <label key={c.id} className="wishes-client-picker-row">
-                        <input
-                          type="checkbox"
-                          className="registry-checkbox"
-                          checked={checked}
-                          onChange={() => toggleClient(c.id)}
-                        />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: '0.84rem', fontWeight: 500 }}>
-                            {c.name}{' '}
-                            {c.group_of && (
-                              <span className="text-muted" style={{ fontSize: '0.74rem' }}>
-                                ({c.group_of})
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
-                            {c.email || 'No email'}
-                          </div>
-                        </div>
-                        {Number(c.wishes_opt_out || 0) === 1 && (
-                          <span className="stat-chip status-badge--danger">Opted Out</span>
-                        )}
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <TargetAudiencePicker
+          clients={clients}
+          distinctGroups={distinctGroups}
+          groupCounts={groupCounts}
+          targetMode={targetMode}
+          onTargetModeChange={setTargetMode}
+          selectedGroups={selectedGroups}
+          onSelectedGroupsChange={setSelectedGroups}
+          selectedClientIds={selectedClientIds}
+          onSelectedClientIdsChange={setSelectedClientIds}
+          idPrefix="quick-audience"
+        />
 
         {/* Placeholders & Message */}
         <div className="form-group">

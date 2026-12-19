@@ -4,7 +4,7 @@
 [Setup]
 AppId={{D37E601C-508F-4D2A-9497-28B027B94EF1}
 AppName=EzBill
-AppVersion=4.0
+AppVersion=4.1.1.0
 AppPublisher=EzBill
 AppPublisherURL=https://github.com/aInfinityk/EzBill
 AppSupportURL=https://github.com/aInfinityk/EzBill

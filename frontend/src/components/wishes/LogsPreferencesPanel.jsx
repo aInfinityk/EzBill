@@ -145,11 +145,20 @@ export default function LogsPreferencesPanel({
             )}
             <button
               type="submit"
-              className="primary-btn"
-              style={{ width: 'auto', padding: '0.6rem 1.25rem', fontSize: '0.88rem' }}
-              disabled={savingPrefs}
+              className={`save-state-btn ${isDirty ? 'is-dirty' : 'is-clean'}`}
+              style={{ padding: '0.6rem 1.25rem' }}
+              disabled={savingPrefs || !isDirty}
             >
-              {savingPrefs ? 'Saving...' : isDirty ? 'Save Preferences *' : 'Save Preferences'}
+              {savingPrefs ? (
+                'Saving...'
+              ) : isDirty ? (
+                <>
+                  <span className="dirty-dot" aria-hidden="true" />
+                  Save Preferences
+                </>
+              ) : (
+                '✓ Saved'
+              )}
             </button>
           </div>
         </div>

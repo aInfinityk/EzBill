@@ -322,7 +322,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok", "version": "4.0"}
+    return {"status": "ok", "version": config.APP_VERSION}
 
 
 # --- Settings ---

@@ -1,6 +1,6 @@
 # Project EzBill — Development Roadmap
 
-> EzBill v4.0 — Tally Invoice Dispatch Automation
+> EzBill v4.1.1.0 — Tally Invoice Dispatch Automation
 > *Optimized for high-volume accounting workflows.*
 
 ---
@@ -134,7 +134,7 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 
 | Component | File | Size |
 | --- | --- | --- |
-| Configuration & Constants | `backend/config.py` | 338 lines |
+| Configuration & Constants | `backend/config.py` | 340 lines |
 | SQLite Core & 3-Tier Backups | `backend/db.py` | 560 lines |
 | Desktop Launcher & Tray | `backend/launcher.py` | 626 lines |
 | FastAPI App & WebSocket | `backend/main.py` | 1024 lines |
@@ -158,8 +158,8 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 | App Shell & Navigation | `frontend/src/App.jsx` | 403 lines |
 | Stylesheet Entry | `frontend/src/index.css` | 3 lines |
 | Aetheric Design Tokens | `frontend/src/styles/tokens.css` | 123 lines |
-| Base Layout & Animations | `frontend/src/styles/base-layout.css` | 431 lines |
-| Component & Modal Styles | `frontend/src/styles/components.css` | 2002 lines |
+| Base Layout & Animations | `frontend/src/styles/base-layout.css` | 436 lines |
+| Component & Modal Styles | `frontend/src/styles/components.css` | 2499 lines |
 | Email Parsing & Template Helpers | `frontend/src/utils/emailHelpers.js` | 64 lines |
 | Registry State Hook | `frontend/src/hooks/useRegistry.js` | 86 lines |
 | Recipient Suggestions Hook | `frontend/src/hooks/useRecipientSuggestions.js` | 41 lines |
@@ -168,14 +168,15 @@ All 15 issues identified in audits & hardening sessions have been resolved and v
 | Ghost Suggestions Row | `frontend/src/components/dispatch/GhostSuggestionsRow.jsx` | 72 lines |
 | Client Add/Update Prompts | `frontend/src/components/dispatch/ClientPrompts.jsx` | 192 lines |
 | Document Studio UI | `frontend/src/components/PDFSplitter.jsx` | 491 lines |
-| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 1158 lines |
-| Settings UI | `frontend/src/components/Settings.jsx` | 1091 lines |
+| Client Registry UI | `frontend/src/components/CustomerRegistry.jsx` | 1217 lines |
+| Settings UI | `frontend/src/components/Settings.jsx` | 1109 lines |
 | History UI | `frontend/src/components/History.jsx` | 233 lines |
 | Wishes Coordinator UI | `frontend/src/components/Wishes.jsx` | 500 lines |
-| Due Queue & Quick Wish Panel | `frontend/src/components/wishes/DueQuickSendPanel.jsx` | 642 lines |
-| Campaigns & Milestones Panel | `frontend/src/components/wishes/CampaignsMilestonesPanel.jsx` | 1134 lines |
-| Wish Template Studio Panel | `frontend/src/components/wishes/TemplateStudioPanel.jsx` | 498 lines |
-| Wish Logs & Preferences Panel | `frontend/src/components/wishes/LogsPreferencesPanel.jsx` | 405 lines |
+| Due Queue & Quick Wish Panel | `frontend/src/components/wishes/DueQuickSendPanel.jsx` | 532 lines |
+| Campaigns & Milestones Panel | `frontend/src/components/wishes/CampaignsMilestonesPanel.jsx` | 1128 lines |
+| Wish Template Studio Panel | `frontend/src/components/wishes/TemplateStudioPanel.jsx` | 532 lines |
+| Wish Logs & Preferences Panel | `frontend/src/components/wishes/LogsPreferencesPanel.jsx` | 414 lines |
+| Scalable Target Audience Picker | `frontend/src/components/wishes/TargetAudiencePicker.jsx` | 404 lines |
 | Wish Dry-Run Preview Modal | `frontend/src/components/wishes/WishPreviewModal.jsx` | 383 lines |
 | Task Monitor UI | `frontend/src/components/TaskMonitor.jsx` | 179 lines |
 | Status Toast UI | `frontend/src/components/StatusToast.jsx` | 70 lines |
